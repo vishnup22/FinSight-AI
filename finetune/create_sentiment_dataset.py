@@ -3,37 +3,39 @@
 from __future__ import annotations
 
 from pathlib import Path
+import zipfile
 
 import pandas as pd
-from datasets import load_dataset
+from huggingface_hub import hf_hub_download
 
 OUTPUT_PATH = Path("./data/sentiment_dataset.csv")
-LABELS = {
-    0: "negative",
-    1: "neutral",
-    2: "positive",
-}
+DATASET_REPO = "takala/financial_phrasebank"
+ZIP_PATH = "data/FinancialPhraseBank-v1.0.zip"
+ALL_AGREE_FILE = "FinancialPhraseBank-v1.0/Sentences_AllAgree.txt"
 
 
-def _label_to_text(label: int | str) -> str:
-    """Convert dataset label values to positive/negative/neutral text."""
-    if isinstance(label, str):
-        return label.lower()
-    return LABELS[int(label)]
+def _load_all_agree_rows() -> list[dict[str, str]]:
+    """Download and parse Financial PhraseBank all-agree examples."""
+    zip_path = hf_hub_download(
+        repo_id=DATASET_REPO,
+        filename=ZIP_PATH,
+        repo_type="dataset",
+    )
+    rows: list[dict[str, str]] = []
+    with zipfile.ZipFile(zip_path) as archive:
+        with archive.open(ALL_AGREE_FILE) as fh:
+            for raw_line in fh:
+                line = raw_line.decode("latin-1").strip()
+                if not line or "@" not in line:
+                    continue
+                sentence, label = line.rsplit("@", 1)
+                rows.append({"text": sentence.strip(), "label": label.strip().lower()})
+    return rows
 
 
 def main() -> None:
     """Load Financial PhraseBank and save text/label CSV."""
-    raw = load_dataset("financial_phrasebank", "sentences_allagree")
-    dataset = raw["train"]
-
-    rows = [
-        {
-            "text": item["sentence"],
-            "label": _label_to_text(item["label"]),
-        }
-        for item in dataset
-    ]
+    rows = _load_all_agree_rows()
 
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(rows, columns=["text", "label"])
