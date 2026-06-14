@@ -1,6 +1,41 @@
-# Finance Agents - Multi-Market Investment Analysis System
+# FinSight-AI — Multi-Market Investment Analysis System
 
-A multi-agent Python system that analyzes US (NYSE/NASDAQ) and Indian (NSE/BSE) equities. Six specialized agents collect data, run fundamental/technical/sentiment/risk analysis, and synthesize a structured investment report with optional fine-tuned FinBERT and Phi models.
+A multi-agent Python system that analyzes US (NYSE/NASDAQ) and Indian (NSE/BSE) equities. Specialized agents collect data, run fundamental/technical/sentiment/risk analysis, and synthesize a structured investment report with optional fine-tuned FinBERT and Phi models.
+
+## Repository layout
+
+```text
+finance-agents/
+├── agents/           # Analysis agents (data, fundamental, technical, sentiment, risk, RAG, report)
+├── backend/          # FastAPI app (routers, models, middleware)
+├── core/             # Config, storage, RAG, memory, models, backtest, scheduler
+├── tools/            # Market data, news, currency, sector peers
+├── finetune/         # Dataset builders and fine-tuning scripts
+├── skills/           # Agent skill pack (canonical — edit here)
+├── .cursor/skills/   # Cursor copy (run: make sync-skills)
+├── .agents/skills/   # Codex copy (run: make sync-skills)
+├── tests/            # Pytest suite
+├── scripts/          # Utility scripts (skill sync)
+├── data/             # Generated datasets and local stores (gitignored artifacts)
+├── app.py            # Streamlit UI
+├── orchestrator.py   # Multi-agent pipeline
+├── state.py          # Shared agent state schema
+├── CLAUDE.md         # Claude Code skill index
+└── AGENTS.md         # Codex agent index
+```
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env    # add NEWS_API_KEY
+python check_env.py
+python backend/run.py   # API on :8000
+```
+
+Streamlit UI (optional second terminal): `streamlit run app.py`
+
+Agent skills: see `CLAUDE.md`. After editing skills in `skills/`, run `make sync-skills`.
 
 ## Architecture
 

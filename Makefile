@@ -11,3 +11,5 @@ datasets:
 	python finetune/create_report_dataset.py
 check:
 	python check_env.py
+sync-skills:
+	python scripts/sync_skills.py
