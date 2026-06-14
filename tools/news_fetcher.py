@@ -1,5 +1,3 @@
-"""News retrieval for US (NewsAPI) and Indian (RSS) markets."""
-
 from __future__ import annotations
 
 import feedparser
@@ -13,17 +11,6 @@ INDIA_FEEDS = {
 
 
 def fetch_us_news(symbol: str, api_key: str, page_size: int = 30) -> list[str]:
-    """
-    Fetch US market headlines for a symbol via NewsAPI.
-
-    Args:
-        symbol: Stock ticker (e.g. AAPL).
-        api_key: NewsAPI.org API key.
-        page_size: Maximum number of articles to return.
-
-    Returns:
-        List of headline strings, or empty list on failure.
-    """
     try:
         url = "https://newsapi.org/v2/everything"
         params = {
@@ -37,11 +24,7 @@ def fetch_us_news(symbol: str, api_key: str, page_size: int = 30) -> list[str]:
         response.raise_for_status()
         data = response.json()
         articles = data.get("articles", [])
-        headlines = [
-            article["title"]
-            for article in articles
-            if article.get("title")
-        ]
+        headlines = [article["title"] for article in articles if article.get("title")]
         return headlines[:page_size]
     except Exception as exc:
         print(f"[news_fetcher] Warning: fetch_us_news failed for {symbol}: {exc}")
@@ -49,15 +32,6 @@ def fetch_us_news(symbol: str, api_key: str, page_size: int = 30) -> list[str]:
 
 
 def fetch_india_news(symbol: str) -> list[str]:
-    """
-    Fetch Indian market headlines matching a symbol from RSS feeds.
-
-    Args:
-        symbol: NSE/BSE symbol (e.g. RELIANCE.NS).
-
-    Returns:
-        Up to 30 matching headline strings, or empty list on failure.
-    """
     try:
         base_symbol = symbol.split(".")[0].lower()
         headlines: list[str] = []

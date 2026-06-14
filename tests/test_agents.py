@@ -39,7 +39,7 @@ def test_technical_synthetic():
             "High": close + 1,
             "Low": close - 1,
             "Close": close,
-            "Volume": np.full(200, 1_000_000),
+            "Volume": np.full(200, 1000000),
         }
     )
     state = {"price_history": df, "ticker_meta": {"symbol": "TEST"}}
@@ -62,8 +62,12 @@ def test_technical_synthetic():
 
 
 def test_risk_metrics():
-    close = pd.Series(100 * np.cumprod(1 + np.random.default_rng(42).normal(0.001, 0.01, 220)))
-    benchmark = pd.Series(100 * np.cumprod(1 + np.random.default_rng(43).normal(0.0008, 0.008, 220)))
+    close = pd.Series(
+        100 * np.cumprod(1 + np.random.default_rng(42).normal(0.001, 0.01, 220))
+    )
+    benchmark = pd.Series(
+        100 * np.cumprod(1 + np.random.default_rng(43).normal(0.0008, 0.008, 220))
+    )
     state = {
         "ticker_meta": {"market": "US", "symbol": "TEST"},
         "price_history": pd.DataFrame({"Close": close}),
@@ -91,4 +95,4 @@ def test_base_safe_run():
             raise RuntimeError("boom")
 
     state = RaisingAgent().safe_run({"errors": []})
-    assert any("raising: boom" in error for error in state["errors"])
+    assert any(("raising: boom" in error for error in state["errors"]))

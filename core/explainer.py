@@ -15,9 +15,13 @@ class ModelExplainer:
                 from transformers_interpret import SequenceClassificationExplainer
 
                 pipe = model_loader.finbert_signal
-                self._explainer = SequenceClassificationExplainer(pipe.model, pipe.tokenizer)
+                self._explainer = SequenceClassificationExplainer(
+                    pipe.model, pipe.tokenizer
+                )
             attributions = self._explainer(text)
-            ranked = sorted(attributions, key=lambda item: abs(float(item[1])), reverse=True)
+            ranked = sorted(
+                attributions, key=lambda item: abs(float(item[1])), reverse=True
+            )
             return {
                 "available": True,
                 "top_attributions": [

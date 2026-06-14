@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import yfinance as yf
 
-
 SECTOR_PEERS = {
     "Technology": ["AAPL", "MSFT", "NVDA", "GOOGL", "META"],
     "Finance": ["JPM", "BAC", "WFC", "GS", "MS"],
@@ -10,7 +9,13 @@ SECTOR_PEERS = {
     "Healthcare": ["UNH", "JNJ", "PFE", "MRK", "ABBV"],
     "Consumer": ["AMZN", "WMT", "COST", "PG", "KO"],
     "IT": ["INFY.NS", "TCS.NS", "WIPRO.NS", "HCLTECH.NS", "TECHM.NS"],
-    "Banking": ["HDFCBANK.NS", "ICICIBANK.NS", "SBIN.NS", "KOTAKBANK.NS", "AXISBANK.NS"],
+    "Banking": [
+        "HDFCBANK.NS",
+        "ICICIBANK.NS",
+        "SBIN.NS",
+        "KOTAKBANK.NS",
+        "AXISBANK.NS",
+    ],
     "Auto": ["TATAMOTORS.NS", "M&M.NS", "MARUTI.NS", "BAJAJ-AUTO.NS", "EICHERMOT.NS"],
 }
 
@@ -31,7 +36,6 @@ def get_sector(ticker: str) -> str:
             return "Consumer"
     except Exception:
         pass
-
     upper = ticker.upper()
     for sector, peers in SECTOR_PEERS.items():
         if upper in peers:
@@ -43,5 +47,7 @@ def get_sector(ticker: str) -> str:
 
 def get_peers(ticker: str, limit: int = 3) -> list[str]:
     sector = get_sector(ticker)
-    peers = [peer for peer in SECTOR_PEERS.get(sector, []) if peer.upper() != ticker.upper()]
+    peers = [
+        peer for peer in SECTOR_PEERS.get(sector, []) if peer.upper() != ticker.upper()
+    ]
     return peers[:limit]

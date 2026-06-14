@@ -15,7 +15,6 @@ class Base(DeclarativeBase):
 
 class Job(Base):
     __tablename__ = "jobs"
-
     id = Column(String, primary_key=True)
     ticker = Column(String, nullable=False)
     query = Column(String, nullable=True)
@@ -27,7 +26,6 @@ class Job(Base):
 
 class Result(Base):
     __tablename__ = "results"
-
     job_id = Column(String, primary_key=True)
     data = Column(Text, nullable=False)
     created_at = Column(DateTime)
@@ -48,13 +46,21 @@ class AsyncStorage:
     async def create_job(self, job_id: str, ticker: str, query: str) -> None:
         now = datetime.now(timezone.utc)
         async with self._session_factory() as session:
-            session.add(Job(
-                id=job_id, ticker=ticker, query=query,
-                status="pending", created_at=now, updated_at=now,
-            ))
+            session.add(
+                Job(
+                    id=job_id,
+                    ticker=ticker,
+                    query=query,
+                    status="pending",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
             await session.commit()
 
-    async def set_status(self, job_id: str, status: str, error: Optional[str] = None) -> None:
+    async def set_status(
+        self, job_id: str, status: str, error: Optional[str] = None
+    ) -> None:
         async with self._session_factory() as session:
             job = await session.get(Job, job_id)
             if job is not None:
@@ -65,11 +71,13 @@ class AsyncStorage:
 
     async def save_result(self, job_id: str, data: dict) -> None:
         async with self._session_factory() as session:
-            session.add(Result(
-                job_id=job_id,
-                data=json.dumps(data, default=str),
-                created_at=datetime.now(timezone.utc),
-            ))
+            session.add(
+                Result(
+                    job_id=job_id,
+                    data=json.dumps(data, default=str),
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
             await session.commit()
 
     async def get_job(self, job_id: str) -> Optional[dict]:
@@ -94,7 +102,9 @@ class AsyncStorage:
                 return None
             return json.loads(row.data)
 
-    async def get_history(self, limit: int = 20, status: Optional[str] = None) -> list[dict]:
+    async def get_history(
+        self, limit: int = 20, status: Optional[str] = None
+    ) -> list[dict]:
         async with self._session_factory() as session:
             stmt = select(Job).order_by(Job.created_at.desc()).limit(limit)
             if status is not None:

@@ -12,20 +12,16 @@ from agents.fundamental_agent import FundamentalAgent
 
 class Backtester:
     def run(
-        self,
-        ticker: str,
-        start: str,
-        end: str,
-        initial_capital: float = 10000.0,
+        self, ticker: str, start: str, end: str, initial_capital: float = 10000.0
     ) -> dict:
         prices = yf.Ticker(ticker).history(start=start, end=end, interval="1d")
         if prices is None or prices.empty:
-            raise RuntimeError(f"No price history for {ticker} between {start} and {end}")
-
+            raise RuntimeError(
+                f"No price history for {ticker} between {start} and {end}"
+            )
         monthly = prices.resample("ME").last().dropna(subset=["Close"])
         if monthly.empty:
             raise RuntimeError("No monthly price points available")
-
         agent = FundamentalAgent()
         cash = float(initial_capital)
         shares = 0.0
@@ -33,7 +29,6 @@ class Backtester:
         wins = 0
         last_buy_price: float | None = None
         values: list[dict] = []
-
         for dt, row in monthly.iterrows():
             month_prices = prices.loc[:dt]
             state = {
@@ -44,7 +39,6 @@ class Backtester:
             state = agent.run(state)
             signal = state.get("fundamental", {}).get("signal", "HOLD")
             close = float(row["Close"])
-
             if signal == "BUY" and cash > 0:
                 shares = cash / close
                 cash = 0.0
@@ -57,7 +51,6 @@ class Backtester:
                 if last_buy_price is not None and close > last_buy_price:
                     wins += 1
                 last_buy_price = None
-
             value = cash + shares * close
             values.append(
                 {
@@ -67,7 +60,6 @@ class Backtester:
                     "portfolio_value": round(value, 2),
                 }
             )
-
         final_value = values[-1]["portfolio_value"]
         start_price = float(monthly["Close"].iloc[0])
         end_price = float(monthly["Close"].iloc[-1])
@@ -78,8 +70,7 @@ class Backtester:
         drawdown = (series / series.cummax() - 1.0).min() * 100
         sharpe = 0.0
         if not returns.empty and float(returns.std()) != 0.0:
-            sharpe = float((returns.mean() / returns.std()) * math.sqrt(12))
-
+            sharpe = float(returns.mean() / returns.std() * math.sqrt(12))
         return {
             "ticker": ticker,
             "start": datetime.fromisoformat(start).date().isoformat(),
@@ -90,7 +81,7 @@ class Backtester:
             "benchmark_return_pct": round(float(benchmark_return), 2),
             "alpha_pct": round(float(total_return - benchmark_return), 2),
             "max_drawdown_pct": round(float(drawdown), 2),
-            "win_rate_pct": round((wins / trades * 100) if trades else 0.0, 2),
+            "win_rate_pct": round(wins / trades * 100 if trades else 0.0, 2),
             "total_trades": trades,
             "sharpe_ratio": round(sharpe, 4),
             "monthly_values": values,

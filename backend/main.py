@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 import asyncio
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +19,7 @@ from core.scheduler import scheduler
 from core.storage import storage
 
 settings = get_settings()
+
 limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
 
 
@@ -39,6 +40,7 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.debug else None,
     lifespan=lifespan,
 )
+
 app.state.limiter = limiter
 
 
@@ -48,7 +50,9 @@ async def rate_limit_handler(request, exc):
 
 
 app.add_middleware(SlowAPIMiddleware)
+
 app.add_middleware(RequestLoggingMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -58,6 +62,9 @@ app.add_middleware(
 )
 
 app.include_router(health.router)
+
 app.include_router(analyse.router)
+
 app.include_router(history.router)
+
 app.include_router(stream.router)

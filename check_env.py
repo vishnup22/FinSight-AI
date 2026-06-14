@@ -1,5 +1,3 @@
-"""Verify FinSight-AI environment: Python, dependencies, and key files."""
-
 from __future__ import annotations
 
 import importlib
@@ -30,11 +28,7 @@ REQUIRED_PACKAGES = [
     "pytest",
 ]
 
-OPTIONAL_PACKAGES = [
-    "torch",
-    "transformers",
-    "chromadb",
-]
+OPTIONAL_PACKAGES = ["torch", "transformers", "chromadb"]
 
 
 def check_python() -> list[str]:
@@ -58,7 +52,9 @@ def check_packages(required: list[str]) -> list[str]:
         try:
             importlib.import_module(name)
         except ImportError:
-            errors.append(f"Missing package: {name} (run: pip install -r requirements.txt)")
+            errors.append(
+                f"Missing package: {name} (run: pip install -r requirements.txt)"
+            )
     return errors
 
 
@@ -69,7 +65,7 @@ def check_env_file() -> list[str]:
         warnings.append("No .env file — copy .env.example to .env and add NEWS_API_KEY")
         return warnings
     text = env_path.read_text(encoding="utf-8")
-    if "NEWS_API_KEY=" in text and not _env_value(text, "NEWS_API_KEY"):
+    if "NEWS_API_KEY=" in text and (not _env_value(text, "NEWS_API_KEY")):
         warnings.append("NEWS_API_KEY is empty in .env (US news will be skipped)")
     return warnings
 
@@ -84,36 +80,29 @@ def _env_value(text: str, key: str) -> str:
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
-
     errors.extend(check_python())
     errors.extend(check_files())
     errors.extend(check_packages(REQUIRED_PACKAGES))
-
     for name in OPTIONAL_PACKAGES:
         try:
             importlib.import_module(name)
         except ImportError:
             warnings.append(f"Optional package not installed: {name}")
-
     warnings.extend(check_env_file())
-
     print("FinSight-AI environment check")
     print("-" * 40)
     print(f"Python: {sys.version.split()[0]}")
     print(f"Root:   {ROOT}")
-
     if warnings:
         print("\nWarnings:")
         for msg in warnings:
             print(f"  ! {msg}")
-
     if errors:
         print("\nErrors:")
         for msg in errors:
             print(f"  x {msg}")
         print("\nFix errors above, then re-run: make check")
         return 1
-
     print("\nAll checks passed.")
     return 0
 

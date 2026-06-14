@@ -50,7 +50,9 @@ class AnalysisScheduler:
         digest = []
         for ticker in self.watchlist:
             try:
-                state = self.orchestrator.run(ticker, f"Daily scheduled analysis for {ticker}")
+                state = self.orchestrator.run(
+                    ticker, f"Daily scheduled analysis for {ticker}"
+                )
                 digest.append(
                     {
                         "ticker": ticker,

@@ -4,13 +4,15 @@ import re
 
 from pydantic import BaseModel, Field, field_validator
 
-_TICKER_RE = re.compile(r"^[A-Z0-9.]+$")
+_TICKER_RE = re.compile("^[A-Z0-9.]+$")
 
 
 def _normalise_ticker(value: str) -> str:
     value = value.strip().upper()
     if not _TICKER_RE.fullmatch(value):
-        raise ValueError("ticker must contain only uppercase letters, numbers, and dots")
+        raise ValueError(
+            "ticker must contain only uppercase letters, numbers, and dots"
+        )
     return value
 
 

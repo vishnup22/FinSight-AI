@@ -1,5 +1,3 @@
-"""FinSight-AI multi-agent analysis pipeline."""
-
 from agents.base_agent import BaseAgent
 from agents.data_collector import DataCollectorAgent
 from agents.fundamental_agent import FundamentalAgent

@@ -18,7 +18,7 @@ class JSONFormatter(logging.Formatter):
         }
         reserved = set(logging.makeLogRecord({}).__dict__)
         for key, value in record.__dict__.items():
-            if key not in reserved and not key.startswith("_"):
+            if key not in reserved and (not key.startswith("_")):
                 payload[key] = value
         return json.dumps(payload, default=str)
 
@@ -26,12 +26,10 @@ class JSONFormatter(logging.Formatter):
 def get_logger(name: str) -> logging.Logger:
     settings = get_settings()
     logger = logging.getLogger(name)
-
     if not logger.handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(JSONFormatter())
         logger.addHandler(handler)
-
     logger.setLevel(getattr(logging, settings.log_level.upper(), logging.INFO))
     logger.propagate = False
     return logger

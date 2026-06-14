@@ -22,10 +22,7 @@ class DataCollectorAgent(BaseAgent):
         symbol = meta["symbol"]
         benchmark = meta["benchmark"]
         market = meta["market"]
-
         ticker = yf.Ticker(symbol)
-
-        # Price history
         try:
             ph = ticker.history(period="1y")
             state["price_history"] = ph
@@ -33,77 +30,78 @@ class DataCollectorAgent(BaseAgent):
         except Exception as exc:
             self.log_error("price_history failed", exc)
             state.setdefault("errors", []).append(f"price_history: {exc}")
-
-        # Ticker info
         try:
             state["info"] = ticker.info
         except Exception as exc:
             self.log_error("info failed", exc)
             state["info"] = {}
-
-        # Financials
         try:
             df = ticker.financials
-            state["financials"] = df.to_dict() if df is not None and not df.empty else {}
+            state["financials"] = (
+                df.to_dict() if df is not None and (not df.empty) else {}
+            )
         except Exception as exc:
             self.log_error("financials failed", exc)
             state["financials"] = {}
-
-        # Balance sheet
         try:
             df = ticker.balance_sheet
-            state["balance_sheet"] = df.to_dict() if df is not None and not df.empty else {}
+            state["balance_sheet"] = (
+                df.to_dict() if df is not None and (not df.empty) else {}
+            )
         except Exception as exc:
             self.log_error("balance_sheet failed", exc)
             state["balance_sheet"] = {}
-
-        # Cash flow
         try:
             df = ticker.cashflow
-            state["cashflow"] = df.to_dict() if df is not None and not df.empty else {}
+            state["cashflow"] = (
+                df.to_dict() if df is not None and (not df.empty) else {}
+            )
         except Exception as exc:
             self.log_error("cashflow failed", exc)
             state["cashflow"] = {}
-
-        # Benchmark history
         try:
             bm = yf.Ticker(benchmark)
             state["benchmark_history"] = bm.history(period="1y")
         except Exception as exc:
             self.log_error("benchmark_history failed", exc)
             state["benchmark_history"] = None
-
-        # FX rate
         try:
             fx = yf.Ticker("USDINR=X")
             hist = fx.history(period="5d")
-            state["fx_rate_usd_inr"] = float(hist["Close"].iloc[-1]) if not hist.empty else 83.5
+            state["fx_rate_usd_inr"] = (
+                float(hist["Close"].iloc[-1]) if not hist.empty else 83.5
+            )
         except Exception as exc:
             self.log_error("fx_rate failed", exc)
             state["fx_rate_usd_inr"] = 83.5
-
-        # Headlines
         if market == "US":
             state["headlines"] = self._fetch_us_news(symbol)
         else:
             state["headlines"] = self._fetch_india_news(symbol)
-
         return state
 
     def _fetch_us_news(self, symbol: str) -> list[str]:
         from core.config import get_settings
+
         api_key = get_settings().news_api_key
         if not api_key:
             return []
         try:
             resp = requests.get(
                 "https://newsapi.org/v2/everything",
-                params={"q": symbol, "pageSize": 30, "language": "en", "sortBy": "publishedAt"},
+                params={
+                    "q": symbol,
+                    "pageSize": 30,
+                    "language": "en",
+                    "sortBy": "publishedAt",
+                },
                 headers={"X-Api-Key": api_key},
                 timeout=10,
             )
             resp.raise_for_status()
-            return [a["title"] for a in resp.json().get("articles", []) if a.get("title")]
+            return [
+                a["title"] for a in resp.json().get("articles", []) if a.get("title")
+            ]
         except Exception as exc:
             self.log_error("US news fetch failed", exc)
             return []

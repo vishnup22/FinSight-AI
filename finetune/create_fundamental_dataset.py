@@ -1,6 +1,3 @@
-# python finetune/create_fundamental_dataset.py
-"""Create a BUY/HOLD/SELL fundamental dataset from Yahoo Finance data."""
-
 from __future__ import annotations
 
 import math
@@ -10,14 +7,44 @@ import pandas as pd
 import yfinance as yf
 
 US_TICKERS = [
-    "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA", "JPM", "JNJ", "XOM",
-    "V", "MA", "PG", "HD", "BAC", "WMT", "DIS", "NFLX", "INTC", "AMD",
+    "AAPL",
+    "MSFT",
+    "GOOGL",
+    "AMZN",
+    "META",
+    "NVDA",
+    "TSLA",
+    "JPM",
+    "JNJ",
+    "XOM",
+    "V",
+    "MA",
+    "PG",
+    "HD",
+    "BAC",
+    "WMT",
+    "DIS",
+    "NFLX",
+    "INTC",
+    "AMD",
 ]
 
 INDIA_TICKERS = [
-    "RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS", "ICICIBANK.NS",
-    "TATAMOTORS.NS", "WIPRO.NS", "SUNPHARMA.NS", "BAJFINANCE.NS", "LT.NS",
-    "SBIN.NS", "ASIANPAINT.NS", "MARUTI.NS", "TITAN.NS", "NESTLEIND.NS",
+    "RELIANCE.NS",
+    "TCS.NS",
+    "INFY.NS",
+    "HDFCBANK.NS",
+    "ICICIBANK.NS",
+    "TATAMOTORS.NS",
+    "WIPRO.NS",
+    "SUNPHARMA.NS",
+    "BAJFINANCE.NS",
+    "LT.NS",
+    "SBIN.NS",
+    "ASIANPAINT.NS",
+    "MARUTI.NS",
+    "TITAN.NS",
+    "NESTLEIND.NS",
 ]
 
 OUTPUT_PATH = Path("data/fundamental_dataset.csv")
@@ -31,7 +58,9 @@ def safe_float(value) -> float | None:
         return None
 
 
-def label_from_metrics(pe: float | None, roe: float | None, de: float | None, rg: float | None) -> str:
+def label_from_metrics(
+    pe: float | None, roe: float | None, de: float | None, rg: float | None
+) -> str:
     score = 0
     if pe is not None and 5 <= pe <= 25:
         score += 1
@@ -56,12 +85,15 @@ def num(value: float | None) -> str:
     return "N/A" if value is None else f"{value:.2f}"
 
 
-def build_text(ticker: str, name: str, pe: float | None, roe: float | None, de: float | None, rg: float | None) -> str:
-    return (
-        f"Ticker: {ticker}. Company: {name}. "
-        f"P/E: {num(pe)}. ROE: {pct(roe)}. "
-        f"Debt/Equity: {num(de)}. Revenue growth: {pct(rg)}."
-    )
+def build_text(
+    ticker: str,
+    name: str,
+    pe: float | None,
+    roe: float | None,
+    de: float | None,
+    rg: float | None,
+) -> str:
+    return f"Ticker: {ticker}. Company: {name}. P/E: {num(pe)}. ROE: {pct(roe)}. Debt/Equity: {num(de)}. Revenue growth: {pct(rg)}."
 
 
 def fetch_row(ticker: str) -> dict | None:

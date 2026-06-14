@@ -17,17 +17,7 @@ class AgentMemory:
     async def _ensure_schema(self) -> None:
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute(
-                """
-                CREATE TABLE IF NOT EXISTS memories (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    ticker TEXT NOT NULL,
-                    agent_name TEXT NOT NULL,
-                    signal TEXT NOT NULL,
-                    confidence REAL NOT NULL,
-                    key_metrics TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
+                "\n                CREATE TABLE IF NOT EXISTS memories (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    ticker TEXT NOT NULL,\n                    agent_name TEXT NOT NULL,\n                    signal TEXT NOT NULL,\n                    confidence REAL NOT NULL,\n                    key_metrics TEXT NOT NULL,\n                    created_at TEXT NOT NULL\n                )\n                "
             )
             await db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_memories_ticker_agent ON memories(ticker, agent_name, created_at)"
@@ -45,10 +35,7 @@ class AgentMemory:
         await self._ensure_schema()
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute(
-                """
-                INSERT INTO memories (ticker, agent_name, signal, confidence, key_metrics, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
+                "\n                INSERT INTO memories (ticker, agent_name, signal, confidence, key_metrics, created_at)\n                VALUES (?, ?, ?, ?, ?, ?)\n                ",
                 (
                     ticker,
                     agent_name,
@@ -65,13 +52,7 @@ class AgentMemory:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute(
-                """
-                SELECT id, ticker, agent_name, signal, confidence, key_metrics, created_at
-                FROM memories
-                WHERE ticker = ? AND agent_name = ?
-                ORDER BY datetime(created_at) DESC, id DESC
-                LIMIT ?
-                """,
+                "\n                SELECT id, ticker, agent_name, signal, confidence, key_metrics, created_at\n                FROM memories\n                WHERE ticker = ? AND agent_name = ?\n                ORDER BY datetime(created_at) DESC, id DESC\n                LIMIT ?\n                ",
                 (ticker, agent_name, int(limit)),
             )
             rows = await cursor.fetchall()
@@ -81,17 +62,10 @@ class AgentMemory:
         await self._ensure_schema()
         async with aiosqlite.connect(self.db_path) as db:
             cursor = await db.execute(
-                """
-                SELECT signal
-                FROM memories
-                WHERE ticker = ? AND agent_name = ?
-                ORDER BY datetime(created_at) DESC, id DESC
-                LIMIT 10
-                """,
+                "\n                SELECT signal\n                FROM memories\n                WHERE ticker = ? AND agent_name = ?\n                ORDER BY datetime(created_at) DESC, id DESC\n                LIMIT 10\n                ",
                 (ticker, agent_name),
             )
             rows = await cursor.fetchall()
-
         signals = [row[0] for row in reversed(rows)]
         if not signals:
             trend = "mixed"
@@ -110,16 +84,10 @@ class AgentMemory:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute(
-                """
-                SELECT agent_name, signal, confidence, created_at
-                FROM memories
-                WHERE ticker = ?
-                ORDER BY datetime(created_at), id
-                """,
+                "\n                SELECT agent_name, signal, confidence, created_at\n                FROM memories\n                WHERE ticker = ?\n                ORDER BY datetime(created_at), id\n                ",
                 (ticker,),
             )
             rows = await cursor.fetchall()
-
         history = [dict(row) for row in rows]
         return {
             "first_seen": history[0]["created_at"] if history else None,
@@ -147,7 +115,6 @@ class AgentMemory:
             asyncio.get_running_loop()
         except RuntimeError:
             return asyncio.run(_run())
-
         loop = asyncio.new_event_loop()
         try:
             return loop.run_until_complete(_run())

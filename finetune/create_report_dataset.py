@@ -1,6 +1,3 @@
-# python finetune/create_report_dataset.py
-"""Generate synthetic report fine-tuning data from fundamental labels."""
-
 from __future__ import annotations
 
 import json
@@ -10,17 +7,24 @@ from pathlib import Path
 import pandas as pd
 
 INPUT_PATH = Path("data/fundamental_dataset.csv")
+
 OUTPUT_PATH = Path("data/report_dataset.json")
+
 EXAMPLE_COUNT = 80
+
 random.seed(42)
 
 
 def choice_by_anchor(anchor: str) -> str:
     if anchor == "BUY":
-        return random.choices(["BUY", "HOLD", "SELL"], weights=[0.55, 0.35, 0.10], k=1)[0]
+        return random.choices(["BUY", "HOLD", "SELL"], weights=[0.55, 0.35, 0.1], k=1)[
+            0
+        ]
     if anchor == "SELL":
-        return random.choices(["BUY", "HOLD", "SELL"], weights=[0.10, 0.35, 0.55], k=1)[0]
-    return random.choices(["BUY", "HOLD", "SELL"], weights=[0.25, 0.50, 0.25], k=1)[0]
+        return random.choices(["BUY", "HOLD", "SELL"], weights=[0.1, 0.35, 0.55], k=1)[
+            0
+        ]
+    return random.choices(["BUY", "HOLD", "SELL"], weights=[0.25, 0.5, 0.25], k=1)[0]
 
 
 def majority(signals: list[str]) -> str:
@@ -38,11 +42,9 @@ def synthetic_state(row: pd.Series) -> dict:
     sentiment_signal = choice_by_anchor(fundamental_signal)
     risk_signal = random.choice(["HOLD", "HOLD", "SELL"])
     final_signal = majority([fundamental_signal, technical_signal, sentiment_signal])
-
     bullish_pct = round(random.uniform(25, 75), 1)
     bearish_pct = round(random.uniform(10, 55), 1)
     neutral_pct = round(max(0.0, 100 - bullish_pct - bearish_pct), 1)
-
     return {
         "ticker_meta": {
             "symbol": ticker,
@@ -66,7 +68,9 @@ def synthetic_state(row: pd.Series) -> dict:
         "technical": {
             "rsi": round(random.uniform(24, 78), 2),
             "macd_label": random.choice(["bullish", "bearish", "neutral"]),
-            "trend": random.choice(["strong_uptrend", "uptrend", "sideways", "downtrend"]),
+            "trend": random.choice(
+                ["strong_uptrend", "uptrend", "sideways", "downtrend"]
+            ),
             "sma_50": round(random.uniform(20, 850), 2),
             "sma_200": round(random.uniform(20, 820), 2),
             "signal": technical_signal,
@@ -92,16 +96,20 @@ def synthetic_state(row: pd.Series) -> dict:
             "signal": risk_signal,
         },
         "rag_context": {
-            "key_risks": random.choice([
-                "Margin pressure and competitive intensity are the main risks.",
-                "Regulatory change and demand cyclicality could affect results.",
-                "Execution risk remains important as the company expands.",
-            ]),
-            "growth_drivers": random.choice([
-                "Product innovation, operating leverage, and international demand.",
-                "Premiumization, cost discipline, and market share gains.",
-                "Cloud adoption, digital transformation, and recurring revenue.",
-            ]),
+            "key_risks": random.choice(
+                [
+                    "Margin pressure and competitive intensity are the main risks.",
+                    "Regulatory change and demand cyclicality could affect results.",
+                    "Execution risk remains important as the company expands.",
+                ]
+            ),
+            "growth_drivers": random.choice(
+                [
+                    "Product innovation, operating leverage, and international demand.",
+                    "Premiumization, cost discipline, and market share gains.",
+                    "Cloud adoption, digital transformation, and recurring revenue.",
+                ]
+            ),
         },
         "final_signal": final_signal,
     }
@@ -115,63 +123,14 @@ def report_from_state(state: dict) -> str:
     risk = state["risk"]
     rag = state["rag_context"]
     ticker = meta["symbol"]
-    return f"""# Investment Report: {ticker}
-
-## Executive Summary
-- **Ticker**: {ticker} ({meta["market"]})
-- **Currency**: {meta["currency"]}
-- **Current Price**: {state["price"]}
-- **Recommendation**: **{state["final_signal"]}**
-- The recommendation reflects fundamentals, technical momentum, sentiment, risk, and document context.
-
-## Fundamental Analysis
-- **P/E Ratio**: {fund["pe_ratio"]}
-- **Return on Equity**: {fund["roe"]}%
-- **Debt/Equity**: {fund["debt_equity"]}
-- **Revenue Growth**: {fund["revenue_growth"]}%
-- **Gross Margin**: {fund["gross_margin"]}%
-- **Operating Margin**: {fund["operating_margin"]}%
-- **Signal**: {fund["signal"]} (Confidence: {fund["confidence"]}%)
-- {fund["summary"]}
-
-## Technical Analysis
-- **RSI (14)**: {tech["rsi"]}
-- **MACD**: {tech["macd_label"]}
-- **Trend**: {tech["trend"]}
-- **SMA 50**: {tech["sma_50"]}
-- **SMA 200**: {tech["sma_200"]}
-- **Signal**: {tech["signal"]}
-
-## Sentiment Analysis
-- **Bullish**: {sent["bullish_pct"]}%
-- **Bearish**: {sent["bearish_pct"]}%
-- **Neutral**: {sent["neutral_pct"]}%
-- **Headlines Analyzed**: {sent["headline_count"]}
-- **Top Headline**: {sent["top_headlines"][0]}
-- **Signal**: {sent["signal"]}
-
-## Risk Assessment
-- **Beta**: {risk["beta"]}
-- **Annual Volatility**: {risk["volatility_annual"]}
-- **Sharpe Ratio**: {risk["sharpe_ratio"]}
-- **VaR (95%, 1-day)**: {risk["var_95"]}
-- **FX Risk**: {"Yes" if risk["fx_risk"] else "No"}
-- **Risk Level**: {risk["risk_level"]}
-
-## Document Context
-- **Key Risks**: {rag["key_risks"]}
-- **Growth Drivers**: {rag["growth_drivers"]}
-
-## Final Recommendation
-**{state["final_signal"]}** - Investors should weigh valuation, trend quality, sentiment, and risk before sizing a position.
-"""
+    return f"# Investment Report: {ticker}\n\n## Executive Summary\n- **Ticker**: {ticker} ({meta['market']})\n- **Currency**: {meta['currency']}\n- **Current Price**: {state['price']}\n- **Recommendation**: **{state['final_signal']}**\n- The recommendation reflects fundamentals, technical momentum, sentiment, risk, and document context.\n\n## Fundamental Analysis\n- **P/E Ratio**: {fund['pe_ratio']}\n- **Return on Equity**: {fund['roe']}%\n- **Debt/Equity**: {fund['debt_equity']}\n- **Revenue Growth**: {fund['revenue_growth']}%\n- **Gross Margin**: {fund['gross_margin']}%\n- **Operating Margin**: {fund['operating_margin']}%\n- **Signal**: {fund['signal']} (Confidence: {fund['confidence']}%)\n- {fund['summary']}\n\n## Technical Analysis\n- **RSI (14)**: {tech['rsi']}\n- **MACD**: {tech['macd_label']}\n- **Trend**: {tech['trend']}\n- **SMA 50**: {tech['sma_50']}\n- **SMA 200**: {tech['sma_200']}\n- **Signal**: {tech['signal']}\n\n## Sentiment Analysis\n- **Bullish**: {sent['bullish_pct']}%\n- **Bearish**: {sent['bearish_pct']}%\n- **Neutral**: {sent['neutral_pct']}%\n- **Headlines Analyzed**: {sent['headline_count']}\n- **Top Headline**: {sent['top_headlines'][0]}\n- **Signal**: {sent['signal']}\n\n## Risk Assessment\n- **Beta**: {risk['beta']}\n- **Annual Volatility**: {risk['volatility_annual']}\n- **Sharpe Ratio**: {risk['sharpe_ratio']}\n- **VaR (95%, 1-day)**: {risk['var_95']}\n- **FX Risk**: {('Yes' if risk['fx_risk'] else 'No')}\n- **Risk Level**: {risk['risk_level']}\n\n## Document Context\n- **Key Risks**: {rag['key_risks']}\n- **Growth Drivers**: {rag['growth_drivers']}\n\n## Final Recommendation\n**{state['final_signal']}** - Investors should weigh valuation, trend quality, sentiment, and risk before sizing a position.\n"
 
 
 def main() -> None:
     df = pd.read_csv(INPUT_PATH)
     examples = []
     for _ in range(EXAMPLE_COUNT):
-        row = df.sample(n=1, random_state=random.randint(0, 1_000_000)).iloc[0]
+        row = df.sample(n=1, random_state=random.randint(0, 1000000)).iloc[0]
         state = synthetic_state(row)
         examples.append(
             {
@@ -180,7 +139,6 @@ def main() -> None:
                 "output": report_from_state(state),
             }
         )
-
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     with OUTPUT_PATH.open("w", encoding="utf-8") as file:
         json.dump(examples, file, indent=2)

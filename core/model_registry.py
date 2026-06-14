@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 
 import mlflow
-
 from core.config import get_settings
 
 
@@ -16,11 +15,7 @@ class ModelRegistry:
         mlflow.set_experiment("FinSight-AI")
 
     def log_run(
-        self,
-        job_id: str,
-        ticker: str,
-        model_versions: dict,
-        metrics: dict,
+        self, job_id: str, ticker: str, model_versions: dict, metrics: dict
     ) -> str:
         with mlflow.start_run(run_name=job_id or ticker) as run:
             mlflow.set_tag("job_id", job_id)
@@ -48,7 +43,11 @@ class ModelRegistry:
             "phi35_report": settings.hf_phi35_report,
         }
         return {
-            name: f"finetuned:{os.path.abspath(path)}" if os.path.isdir(path) else f"pretrained:{pretrained[name]}"
+            name: (
+                f"finetuned:{os.path.abspath(path)}"
+                if os.path.isdir(path)
+                else f"pretrained:{pretrained[name]}"
+            )
             for name, path in paths.items()
         }
 

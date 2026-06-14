@@ -1,7 +1,3 @@
-# GOOGLE COLAB T4 GPU
-# pip install transformers datasets scikit-learn accelerate
-"""Fine-tune ProsusAI/finbert on Financial PhraseBank all-agree sentiment."""
-
 from __future__ import annotations
 
 import time
@@ -10,15 +6,23 @@ import numpy as np
 from datasets import load_dataset
 from google.colab import drive
 from sklearn.metrics import accuracy_score, f1_score
-from transformers import AutoModelForSequenceClassification, AutoTokenizer, Trainer, TrainingArguments
+from transformers import (
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    Trainer,
+    TrainingArguments,
+)
 
 drive.mount("/content/drive")
 
 MODEL_NAME = "ProsusAI/finbert"
+
 SAVE_PATH = "/content/drive/MyDrive/FinSight-AI/models/finbert-sentiment"
+
 HUB_REPO = "your-username/finsight-finbert-sentiment"
 
 LABEL2ID = {"negative": 0, "neutral": 1, "positive": 2}
+
 ID2LABEL = {value: key for key, value in LABEL2ID.items()}
 
 
@@ -33,11 +37,14 @@ def compute_metrics(eval_pred) -> dict:
 
 def main() -> None:
     start = time.time()
-    dataset = load_dataset("financial_phrasebank", "sentences_allagree", trust_remote_code=True)["train"]
+    dataset = load_dataset(
+        "financial_phrasebank", "sentences_allagree", trust_remote_code=True
+    )["train"]
     dataset = dataset.rename_column("sentence", "text")
     dataset = dataset.rename_column("label", "labels")
-    dataset = dataset.train_test_split(test_size=0.2, seed=42, stratify_by_column="labels")
-
+    dataset = dataset.train_test_split(
+        test_size=0.2, seed=42, stratify_by_column="labels"
+    )
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
     model = AutoModelForSequenceClassification.from_pretrained(
         MODEL_NAME,
@@ -48,7 +55,9 @@ def main() -> None:
     )
 
     def tokenize(batch):
-        return tokenizer(batch["text"], truncation=True, padding="max_length", max_length=128)
+        return tokenizer(
+            batch["text"], truncation=True, padding="max_length", max_length=128
+        )
 
     tokenized = dataset.map(tokenize, batched=True, remove_columns=["text"])
     args = TrainingArguments(
@@ -64,7 +73,6 @@ def main() -> None:
         fp16=True,
         report_to="none",
     )
-
     trainer = Trainer(
         model=model,
         args=args,
@@ -78,7 +86,6 @@ def main() -> None:
     tokenizer.save_pretrained(SAVE_PATH)
     model.push_to_hub(HUB_REPO)
     tokenizer.push_to_hub(HUB_REPO)
-
     elapsed = time.time() - start
     print(f"accuracy={metrics['eval_accuracy']:.4f}")
     print(f"f1={metrics['eval_macro_f1']:.4f}")

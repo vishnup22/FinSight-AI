@@ -17,39 +17,28 @@ class Evaluator:
         self.fundamental_agent = FundamentalAgent()
         self.sentiment_agent = SentimentAgent()
 
-    def evaluate_fundamental(
-        self,
-        tickers: list[str] | None = None,
-    ) -> dict:
+    def evaluate_fundamental(self, tickers: list[str] | None = None) -> dict:
         tickers = tickers or ["AAPL", "MSFT", "RELIANCE.NS", "INFY.NS"]
         correct = 0
         total = 0
         per_signal: dict[str, dict] = {
-            signal: {"correct": 0, "total": 0}
-            for signal in ("BUY", "HOLD", "SELL")
+            signal: {"correct": 0, "total": 0} for signal in ("BUY", "HOLD", "SELL")
         }
-
         for ticker in tickers:
             info = {}
             try:
                 info = yf.Ticker(ticker).info or {}
             except Exception:
                 pass
-
-            state = {
-                "ticker_meta": {"symbol": ticker},
-                "info": info,
-            }
+            state = {"ticker_meta": {"symbol": ticker}, "info": info}
             state = self.fundamental_agent.run(state)
             predicted = state.get("fundamental", {}).get("signal", "HOLD")
             actual = self._price_change_label(ticker)
-
             total += 1
             per_signal[actual]["total"] += 1
             if predicted == actual:
                 correct += 1
                 per_signal[actual]["correct"] += 1
-
         accuracy = correct / total if total else 0.0
         return {
             "accuracy": accuracy,
@@ -62,7 +51,6 @@ class Evaluator:
         path = Path("data/sentiment_dataset.csv")
         if not path.exists():
             return {"accuracy": 0.0, "n": 0}
-
         df = pd.read_csv(path).head(n)
         correct = 0
         total = 0
@@ -71,15 +59,11 @@ class Evaluator:
             expected = str(row.get("label", "")).lower()
             if not text or expected not in {"positive", "negative", "neutral"}:
                 continue
-            state = {
-                "ticker_meta": {"symbol": "EVAL"},
-                "headlines": [text],
-            }
+            state = {"ticker_meta": {"symbol": "EVAL"}, "headlines": [text]}
             result = self.sentiment_agent.run(state).get("sentiment", {})
             predicted = self._sentiment_label(result)
             correct += int(predicted == expected)
             total += 1
-
         return {"accuracy": correct / total if total else 0.0, "n": total}
 
     def evaluate_report(self, ticker: str = "AAPL") -> dict:
@@ -93,19 +77,29 @@ class Evaluator:
             "Risk Assessment",
             "Final Recommendation",
         ]
-        sections_found = sum(section in report for section in sections)
+        sections_found = sum((section in report for section in sections))
         ticker_mentioned = ticker.upper() in report.upper()
-
         numbers_grounded = 0
         fundamental = state.get("fundamental", {})
-        for key in ("pe_ratio", "roe", "debt_equity", "revenue_growth", "gross_margin", "operating_margin"):
+        for key in (
+            "pe_ratio",
+            "roe",
+            "debt_equity",
+            "revenue_growth",
+            "gross_margin",
+            "operating_margin",
+        ):
             value = fundamental.get(key)
             if value is not None and str(value) in report:
                 numbers_grounded += 1
-
         word_count = len(report.split())
         llm_score = state.get("report_evaluation", {}).get("overall", 0)
-        passed = sections_found == 6 and ticker_mentioned and numbers_grounded >= 3 and word_count > 300
+        passed = (
+            sections_found == 6
+            and ticker_mentioned
+            and (numbers_grounded >= 3)
+            and (word_count > 300)
+        )
         return {
             "sections_found": sections_found,
             "ticker_mentioned": ticker_mentioned,
@@ -118,12 +112,7 @@ class Evaluator:
     def evaluate_rag(self, ticker: str = "AAPL") -> dict:
         test_source = "evaluation_synthetic"
         rag_pipeline.ingest_text(
-            (
-                f"{ticker} faces margin risk, competitive pressure, and demand cyclicality. "
-                f"Revenue outlook is supported by enterprise demand and product expansion. "
-                f"Growth drivers include operating leverage, recurring revenue, and international growth. "
-                f"Analysts cite valuation discipline, cash flow quality, and execution risk."
-            ),
+            f"{ticker} faces margin risk, competitive pressure, and demand cyclicality. Revenue outlook is supported by enterprise demand and product expansion. Growth drivers include operating leverage, recurring revenue, and international growth. Analysts cite valuation discipline, cash flow quality, and execution risk.",
             ticker=ticker,
             doc_type="evaluation",
             source=test_source,
@@ -139,7 +128,11 @@ class Evaluator:
         for question in questions:
             results = rag_pipeline.query(ticker, question, n_results=3)
             answered += int(bool(results))
-        return {"queries_answered": answered, "total": len(questions), "passed": answered == len(questions)}
+        return {
+            "queries_answered": answered,
+            "total": len(questions),
+            "passed": answered == len(questions),
+        }
 
     def evaluate_memory(self) -> dict:
         first = orchestrator.run("AAPL", "Memory evaluation first run")
@@ -179,9 +172,9 @@ class Evaluator:
             start = float(history["Close"].iloc[0])
             end = float(history["Close"].iloc[-1])
             change = (end - start) / start
-            if change > 0.10:
+            if change > 0.1:
                 return "BUY"
-            if change < -0.10:
+            if change < -0.1:
                 return "SELL"
             return "HOLD"
         except Exception:
@@ -201,21 +194,34 @@ class Evaluator:
         report = results["report"]
         rag = results["rag"]
         memory_result = results["memory"]
-
         fund_pct = fundamental["accuracy"] * 100
         sent_correct = round(sentiment["accuracy"] * sentiment["n"])
         sent_pct = sentiment["accuracy"] * 100
         report_status = "PASSED" if report["passed"] else "FAILED"
         memory_status = "WORKING" if memory_result["memory_working"] else "NOT WORKING"
         llm_score = report.get("llm_score", 0)
-
         print("╔══════════════════════════════════════╗")
         print("║   FINSIGHT-AI EVALUATION RESULTS    ║")
         print("╠══════════════════════════════════════╣")
-        print(f"║ Fundamental:  {fundamental['correct']}/{fundamental['total']} ({fund_pct:.0f}%)".ljust(39) + "║")
-        print(f"║ Sentiment:    {sent_correct}/{sentiment['n']} ({sent_pct:.0f}%)".ljust(39) + "║")
+        print(
+            f"║ Fundamental:  {fundamental['correct']}/{fundamental['total']} ({fund_pct:.0f}%)".ljust(
+                39
+            )
+            + "║"
+        )
+        print(
+            f"║ Sentiment:    {sent_correct}/{sentiment['n']} ({sent_pct:.0f}%)".ljust(
+                39
+            )
+            + "║"
+        )
         print(f"║ Report:       {report_status} ({llm_score}/10)".ljust(39) + "║")
-        print(f"║ RAG:          {rag['queries_answered']}/{rag['total']} queries".ljust(39) + "║")
+        print(
+            f"║ RAG:          {rag['queries_answered']}/{rag['total']} queries".ljust(
+                39
+            )
+            + "║"
+        )
         print(f"║ Memory:       {memory_status}".ljust(39) + "║")
         print("╚══════════════════════════════════════╝")
 

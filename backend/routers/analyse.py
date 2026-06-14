@@ -7,49 +7,66 @@ from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 
-from backend.models import AnalyseRequest, BacktestRequest, CompareRequest, JobResponse, PortfolioRequest
+from backend.models import (
+    AnalyseRequest,
+    BacktestRequest,
+    CompareRequest,
+    JobResponse,
+    PortfolioRequest,
+)
 from core.backtest import Backtester
 from core.memory import memory
 from core.model_registry import registry
 from core.rag import rag_pipeline
-from core.storage import storage
 from core.scheduler import WATCHLIST
+from core.storage import storage
 from orchestrator import orchestrator
 from tools.sector_peers import get_peers
 
 router = APIRouter(prefix="/api/v1", tags=["analysis"])
+
 executor = ThreadPoolExecutor(max_workers=3)
 
 
 @router.post("/analyse", response_model=JobResponse)
-async def analyse(request: AnalyseRequest, background_tasks: BackgroundTasks) -> JobResponse:
+async def analyse(
+    request: AnalyseRequest, background_tasks: BackgroundTasks
+) -> JobResponse:
     job_id = str(uuid.uuid4())
     await storage.create_job(job_id, request.ticker, request.query)
     background_tasks.add_task(_run_single_job, job_id, request.ticker, request.query)
-    return JobResponse(job_id=job_id, status="pending", message="Analysis job submitted")
+    return JobResponse(
+        job_id=job_id, status="pending", message="Analysis job submitted"
+    )
 
 
 @router.post("/compare", response_model=JobResponse)
-async def compare(request: CompareRequest, background_tasks: BackgroundTasks) -> JobResponse:
+async def compare(
+    request: CompareRequest, background_tasks: BackgroundTasks
+) -> JobResponse:
     job_id = str(uuid.uuid4())
     ticker = f"{request.ticker_us},{request.ticker_india}"
     await storage.create_job(job_id, ticker, request.query)
     background_tasks.add_task(
-        _run_compare_job,
-        job_id,
-        request.ticker_us,
-        request.ticker_india,
-        request.query,
+        _run_compare_job, job_id, request.ticker_us, request.ticker_india, request.query
     )
-    return JobResponse(job_id=job_id, status="pending", message="Comparison job submitted")
+    return JobResponse(
+        job_id=job_id, status="pending", message="Comparison job submitted"
+    )
 
 
 @router.post("/portfolio", response_model=JobResponse)
-async def portfolio(request: PortfolioRequest, background_tasks: BackgroundTasks) -> JobResponse:
+async def portfolio(
+    request: PortfolioRequest, background_tasks: BackgroundTasks
+) -> JobResponse:
     job_id = str(uuid.uuid4())
     await storage.create_job(job_id, ",".join(request.tickers), request.query)
-    background_tasks.add_task(_run_portfolio_job, job_id, request.tickers, request.query)
-    return JobResponse(job_id=job_id, status="pending", message="Portfolio job submitted")
+    background_tasks.add_task(
+        _run_portfolio_job, job_id, request.tickers, request.query
+    )
+    return JobResponse(
+        job_id=job_id, status="pending", message="Portfolio job submitted"
+    )
 
 
 @router.post("/backtest")
@@ -58,10 +75,14 @@ async def backtest(request: BacktestRequest) -> dict:
         start = datetime.fromisoformat(request.start)
         end = datetime.fromisoformat(request.end)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="start and end must be ISO dates") from exc
+        raise HTTPException(
+            status_code=400, detail="start and end must be ISO dates"
+        ) from exc
     days = (end - start).days
     if days < 183 or days > 1827:
-        raise HTTPException(status_code=400, detail="date range must be between 6 months and 5 years")
+        raise HTTPException(
+            status_code=400, detail="date range must be between 6 months and 5 years"
+        )
     if end <= start:
         raise HTTPException(status_code=400, detail="end date must be after start date")
     return Backtester().run(
@@ -118,23 +139,22 @@ async def get_evaluation(job_id: str) -> dict:
 
 @router.post("/ingest")
 async def ingest(body: dict) -> dict:
-    missing = [key for key in ("ticker", "text", "doc_type", "source") if not body.get(key)]
+    missing = [
+        key for key in ("ticker", "text", "doc_type", "source") if not body.get(key)
+    ]
     if missing:
-        raise HTTPException(status_code=400, detail=f"missing fields: {', '.join(missing)}")
+        raise HTTPException(
+            status_code=400, detail=f"missing fields: {', '.join(missing)}"
+        )
     chunks = rag_pipeline.ingest_text(
-        body["text"],
-        body["ticker"].strip().upper(),
-        body["doc_type"],
-        body["source"],
+        body["text"], body["ticker"].strip().upper(), body["doc_type"], body["source"]
     )
     return {"chunks_ingested": chunks}
 
 
 @router.get("/rag/query")
 async def rag_query(
-    ticker: str,
-    question: str,
-    n_results: int = Query(default=5, ge=1, le=20),
+    ticker: str, question: str, n_results: int = Query(default=5, ge=1, le=20)
 ) -> dict:
     chunks = rag_pipeline.query(ticker.strip().upper(), question, n_results=n_results)
     return {"ticker": ticker.strip().upper(), "question": question, "chunks": chunks}
@@ -174,8 +194,12 @@ async def _run_single_job(job_id: str, ticker: str, query: str) -> None:
     await _run_job(job_id, lambda: orchestrator.run(ticker, query, job_id))
 
 
-async def _run_compare_job(job_id: str, ticker_us: str, ticker_india: str, query: str) -> None:
-    await _run_job(job_id, lambda: orchestrator.run_comparison(ticker_us, ticker_india, query))
+async def _run_compare_job(
+    job_id: str, ticker_us: str, ticker_india: str, query: str
+) -> None:
+    await _run_job(
+        job_id, lambda: orchestrator.run_comparison(ticker_us, ticker_india, query)
+    )
 
 
 async def _run_portfolio_job(job_id: str, tickers: list[str], query: str) -> None:
@@ -187,7 +211,9 @@ async def _run_job(job_id: str, work) -> None:
     loop = asyncio.get_running_loop()
     try:
         result = await loop.run_in_executor(executor, work)
-        data = orchestrator.serialise(result if isinstance(result, dict) else {"result": result})
+        data = orchestrator.serialise(
+            result if isinstance(result, dict) else {"result": result}
+        )
         await storage.save_result(job_id, data)
         await storage.set_status(job_id, "completed")
     except Exception as exc:

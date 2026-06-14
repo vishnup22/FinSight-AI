@@ -38,21 +38,23 @@ def _stream_payload(ticker: str, history) -> dict:
             "timestamp": now.isoformat(),
             "market_open": _market_open(ticker),
         }
-
     close = history["Close"].dropna()
     price = float(close.iloc[-1])
     previous = float(close.iloc[-2]) if len(close) > 1 else price
     rsi_series = ta.rsi(close, length=14)
     macd_df = ta.macd(close, fast=12, slow=26, signal=9)
-    rsi = float(rsi_series.dropna().iloc[-1]) if rsi_series is not None and not rsi_series.dropna().empty else None
+    rsi = (
+        float(rsi_series.dropna().iloc[-1])
+        if rsi_series is not None and (not rsi_series.dropna().empty)
+        else None
+    )
     macd_signal = None
-    if macd_df is not None and not macd_df.dropna().empty:
+    if macd_df is not None and (not macd_df.dropna().empty):
         macd_signal = float(macd_df.dropna().iloc[-1, 2])
-
     return {
         "ticker": ticker,
         "price": round(price, 4),
-        "change_pct": round(((price / previous) - 1.0) * 100, 4) if previous else 0.0,
+        "change_pct": round((price / previous - 1.0) * 100, 4) if previous else 0.0,
         "rsi": round(rsi, 4) if rsi is not None else None,
         "macd_signal": round(macd_signal, 4) if macd_signal is not None else None,
         "timestamp": now.isoformat(),

@@ -23,7 +23,6 @@ class RAGAgent(BaseAgent):
         symbol = meta.get("symbol", "")
         market = meta.get("market", "US")
         ingested = []
-
         try:
             if market == "US":
                 ingested.extend(self._fetch_sec_filings(symbol))
@@ -33,7 +32,6 @@ class RAGAgent(BaseAgent):
         except Exception as exc:
             self.log_error("RAG ingestion failed", exc)
             state.setdefault("errors", []).append(f"rag ingestion: {exc}")
-
         context: dict[str, list[dict]] = {}
         for template in self.STANDARD_QUESTIONS:
             question = template.format(symbol=symbol)
@@ -42,7 +40,6 @@ class RAGAgent(BaseAgent):
             except Exception as exc:
                 self.log_error(f"RAG query failed for {question}", exc)
                 context[question] = []
-
         state["rag_context"] = {
             "ingested": ingested,
             "answers": context,
@@ -61,18 +58,34 @@ class RAGAgent(BaseAgent):
         data = response.json()
         facts = data.get("facts", {}).get("us-gaap", {})
         lines = []
-        for key in ("Revenues", "NetIncomeLoss", "Assets", "Liabilities", "OperatingIncomeLoss"):
+        for key in (
+            "Revenues",
+            "NetIncomeLoss",
+            "Assets",
+            "Liabilities",
+            "OperatingIncomeLoss",
+        ):
             units = facts.get(key, {}).get("units", {})
             for unit, values in units.items():
                 for item in values[-8:]:
-                    lines.append(f"{key} {item.get('fy')} {item.get('fp')} {unit}: {item.get('val')}")
+                    lines.append(
+                        f"{key} {item.get('fy')} {item.get('fp')} {unit}: {item.get('val')}"
+                    )
         text = "\n".join(lines)
-        count = rag_pipeline.ingest_text(text, symbol, "sec_companyfacts", url) if text else 0
+        count = (
+            rag_pipeline.ingest_text(text, symbol, "sec_companyfacts", url)
+            if text
+            else 0
+        )
         return [{"source": url, "doc_type": "sec_companyfacts", "chunks": count}]
 
     def _lookup_cik(self, symbol: str) -> str:
         headers = {"User-Agent": "FinSight-AI contact@example.com"}
-        response = requests.get("https://www.sec.gov/files/company_tickers.json", headers=headers, timeout=20)
+        response = requests.get(
+            "https://www.sec.gov/files/company_tickers.json",
+            headers=headers,
+            timeout=20,
+        )
         response.raise_for_status()
         for row in response.json().values():
             if row.get("ticker", "").upper() == symbol.upper():
@@ -92,22 +105,29 @@ class RAGAgent(BaseAgent):
             "strType": "C",
             "subcategory": "-1",
         }
-        headers = {
-            "User-Agent": "Mozilla/5.0",
-            "Referer": "https://www.bseindia.com/",
-        }
+        headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.bseindia.com/"}
         response = requests.get(url, params=params, headers=headers, timeout=20)
         response.raise_for_status()
         rows = response.json().get("Table", [])
         ingested = []
         for row in rows[:10]:
             text = " ".join(
-                str(row.get(key, ""))
-                for key in ("NEWSUB", "HEADLINE", "MORE", "CATEGORYNAME", "SUBCATNAME")
+                (
+                    str(row.get(key, ""))
+                    for key in (
+                        "NEWSUB",
+                        "HEADLINE",
+                        "MORE",
+                        "CATEGORYNAME",
+                        "SUBCATNAME",
+                    )
+                )
             )
             source = row.get("ATTACHMENTNAME") or url
             count = rag_pipeline.ingest_text(text, symbol, "bse_filing", source)
-            ingested.append({"source": source, "doc_type": "bse_filing", "chunks": count})
+            ingested.append(
+                {"source": source, "doc_type": "bse_filing", "chunks": count}
+            )
         return ingested
 
     def _fetch_analyst_articles(self, symbol: str) -> list[dict]:
@@ -129,19 +149,25 @@ class RAGAgent(BaseAgent):
         ingested = []
         for article in response.json().get("articles", []):
             text = " ".join(
-                part
-                for part in (
-                    article.get("title"),
-                    article.get("description"),
-                    article.get("content"),
+                (
+                    part
+                    for part in (
+                        article.get("title"),
+                        article.get("description"),
+                        article.get("content"),
+                    )
+                    if part
                 )
-                if part
             )
             if not text:
                 continue
-            source = article.get("url") or article.get("source", {}).get("name", "NewsAPI")
+            source = article.get("url") or article.get("source", {}).get(
+                "name", "NewsAPI"
+            )
             count = rag_pipeline.ingest_text(text, symbol, "analyst_report", source)
-            ingested.append({"source": source, "doc_type": "analyst_report", "chunks": count})
+            ingested.append(
+                {"source": source, "doc_type": "analyst_report", "chunks": count}
+            )
         return ingested
 
     def _safe_stats(self) -> dict:

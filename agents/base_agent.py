@@ -12,9 +12,7 @@ class BaseAgent(ABC):
         self.logger = get_logger(f"agent.{name}")
 
     @abstractmethod
-    def run(self, state: dict) -> dict:
-        ...
-
+    def run(self, state: dict) -> dict: ...
     def log(self, message: str, **kwargs) -> None:
         self.logger.info(message, extra=kwargs or None)
 

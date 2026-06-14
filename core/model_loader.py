@@ -20,37 +20,31 @@ class ModelLoader:
 
     def load_all(self) -> dict:
         settings = get_settings()
-        status = {"finbert_signal": False, "finbert_sentiment": False, "phi35_report": False}
-
-        # finbert_signal
+        status = {
+            "finbert_signal": False,
+            "finbert_sentiment": False,
+            "phi35_report": False,
+        }
         try:
             local = settings.finbert_signal_path
             source = local if os.path.isdir(local) else settings.hf_finbert_signal
             self.finbert_signal = pipeline(
-                "text-classification",
-                model=source,
-                device=self._pipeline_device,
+                "text-classification", model=source, device=self._pipeline_device
             )
             status["finbert_signal"] = True
             logger.info(f"Loaded finbert_signal from {source}")
         except Exception as exc:
             logger.warning(f"finbert_signal load failed: {exc}")
-
-        # finbert_sentiment
         try:
             local = settings.finbert_sentiment_path
             source = local if os.path.isdir(local) else settings.hf_finbert_sentiment
             self.finbert_sentiment = pipeline(
-                "text-classification",
-                model=source,
-                device=self._pipeline_device,
+                "text-classification", model=source, device=self._pipeline_device
             )
             status["finbert_sentiment"] = True
             logger.info(f"Loaded finbert_sentiment from {source}")
         except Exception as exc:
             logger.warning(f"finbert_sentiment load failed: {exc}")
-
-        # phi35_report
         try:
             local = settings.phi35_report_path
             source = local if os.path.isdir(local) else settings.hf_phi35_report
@@ -69,12 +63,13 @@ class ModelLoader:
             logger.info(f"Loaded phi35_report from {source}")
         except Exception as exc:
             logger.warning(f"phi35_report load failed: {exc}")
-
         return status
 
     def classify(self, text: str, model_name: str) -> dict:
         pipe = (
-            self.finbert_signal if model_name == "finbert_signal" else self.finbert_sentiment
+            self.finbert_signal
+            if model_name == "finbert_signal"
+            else self.finbert_sentiment
         )
         if pipe is None:
             return {"label": "HOLD", "score": 0.5}

@@ -28,41 +28,30 @@ class TechnicalAgent(BaseAgent):
         if df is None or not isinstance(df, pd.DataFrame) or df.empty:
             state["technical"] = {"signal": "HOLD", "error": "no price data"}
             return state
-
         close = df["Close"]
-
-        # --- indicators -------------------------------------------------
-        rsi_s    = ta.rsi(close, length=14)
-        macd_df  = ta.macd(close, fast=12, slow=26, signal=9)
-        bb_df    = ta.bbands(close, length=20, std=2)
-        sma50_s  = ta.sma(close, length=50)
+        rsi_s = ta.rsi(close, length=14)
+        macd_df = ta.macd(close, fast=12, slow=26, signal=9)
+        bb_df = ta.bbands(close, length=20, std=2)
+        sma50_s = ta.sma(close, length=50)
         sma200_s = ta.sma(close, length=200)
-
-        rsi        = self._last(rsi_s)
-        sma_50     = self._last(sma50_s)
-        sma_200    = self._last(sma200_s)
+        rsi = self._last(rsi_s)
+        sma_50 = self._last(sma50_s)
+        sma_200 = self._last(sma200_s)
         last_close = self._last(close)
-
-        # MACD columns: MACD_12_26_9, MACDh_12_26_9, MACDs_12_26_9
         macd_line = macd_signal_line = None
-        if macd_df is not None and not macd_df.empty:
+        if macd_df is not None and (not macd_df.empty):
             cols = macd_df.columns.tolist()
-            macd_line        = self._last(macd_df[cols[0]])   # MACD line
-            macd_signal_line = self._last(macd_df[cols[2]])   # signal line
-
-        # BBands columns: BBL, BBM, BBU, BBB, BBP
+            macd_line = self._last(macd_df[cols[0]])
+            macd_signal_line = self._last(macd_df[cols[2]])
         bb_upper = bb_lower = None
-        if bb_df is not None and not bb_df.empty:
+        if bb_df is not None and (not bb_df.empty):
             cols = bb_df.columns.tolist()
-            bb_lower = self._last(bb_df[cols[0]])   # BBL
-            bb_upper = self._last(bb_df[cols[2]])   # BBU
-
-        # --- labels & signal --------------------------------------------
-        rsi_label  = self._rsi_label(rsi)
+            bb_lower = self._last(bb_df[cols[0]])
+            bb_upper = self._last(bb_df[cols[2]])
+        rsi_label = self._rsi_label(rsi)
         macd_label = self._macd_label(macd_line, macd_signal_line)
-        trend      = self._trend(last_close, sma_50, sma_200)
-        signal     = self._overall_signal(rsi_label, macd_label, trend)
-
+        trend = self._trend(last_close, sma_50, sma_200)
+        signal = self._overall_signal(rsi_label, macd_label, trend)
         state["technical"] = {
             "rsi": rsi,
             "rsi_label": rsi_label,
@@ -79,10 +68,6 @@ class TechnicalAgent(BaseAgent):
         self._store_memory(state, signal)
         return state
 
-    # ------------------------------------------------------------------
-    # Label helpers
-    # ------------------------------------------------------------------
-
     def _rsi_label(self, rsi: Optional[float]) -> str:
         if rsi is None:
             return "neutral"
@@ -98,10 +83,7 @@ class TechnicalAgent(BaseAgent):
         return "bullish" if line > signal else "bearish"
 
     def _trend(
-        self,
-        close: Optional[float],
-        sma50: Optional[float],
-        sma200: Optional[float],
+        self, close: Optional[float], sma50: Optional[float], sma200: Optional[float]
     ) -> str:
         if close is None or sma50 is None:
             return "sideways"
@@ -120,12 +102,12 @@ class TechnicalAgent(BaseAgent):
         bullish = (
             rsi_label != "overbought"
             and macd_label == "bullish"
-            and "uptrend" in trend
+            and ("uptrend" in trend)
         )
         bearish = (
             rsi_label != "oversold"
             and macd_label == "bearish"
-            and "downtrend" in trend
+            and ("downtrend" in trend)
         )
         if bullish:
             return "BUY"
@@ -138,7 +120,9 @@ class TechnicalAgent(BaseAgent):
         metrics = dict(state.get("technical", {}))
         confidence = 75.0 if signal in ("BUY", "SELL") else 55.0
         try:
-            result = memory.store_and_recall_sync(ticker, self.name, signal, confidence, metrics)
+            result = memory.store_and_recall_sync(
+                ticker, self.name, signal, confidence, metrics
+            )
             state.setdefault("memory", {})[self.name] = result
         except Exception as exc:
             self.log_error("memory store failed", exc)

@@ -24,7 +24,6 @@ class RAGPipeline:
         chunks = self._chunk_text(text or "")
         if not chunks:
             return 0
-
         embeddings = self.embedder.encode(chunks, convert_to_numpy=True).tolist()
         existing_count = self.collection.count()
         ids = [
@@ -41,16 +40,13 @@ class RAGPipeline:
             for index in range(len(chunks))
         ]
         self.collection.add(
-            ids=ids,
-            documents=chunks,
-            embeddings=embeddings,
-            metadatas=metadatas,
+            ids=ids, documents=chunks, embeddings=embeddings, metadatas=metadatas
         )
         return len(chunks)
 
     def ingest_pdf(self, path: str, ticker: str, doc_type: str) -> int:
         reader = PdfReader(path)
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        text = "\n".join((page.extract_text() or "" for page in reader.pages))
         return self.ingest_text(text, ticker=ticker, doc_type=doc_type, source=path)
 
     def query(self, ticker: str, question: str, n_results: int = 5) -> list[dict]:
@@ -76,7 +72,9 @@ class RAGPipeline:
             "collection_size": total,
         }
 
-    def _query(self, question: str, n_results: int, where: dict[str, Any] | None) -> list[dict]:
+    def _query(
+        self, question: str, n_results: int, where: dict[str, Any] | None
+    ) -> list[dict]:
         embedding = self.embedder.encode([question], convert_to_numpy=True).tolist()[0]
         kwargs: dict[str, Any] = {
             "query_embeddings": [embedding],
