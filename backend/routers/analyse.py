@@ -78,13 +78,13 @@ async def backtest(request: BacktestRequest) -> dict:
         raise HTTPException(
             status_code=400, detail="start and end must be ISO dates"
         ) from exc
+    if end <= start:
+        raise HTTPException(status_code=400, detail="end date must be after start date")
     days = (end - start).days
     if days < 183 or days > 1827:
         raise HTTPException(
             status_code=400, detail="date range must be between 6 months and 5 years"
         )
-    if end <= start:
-        raise HTTPException(status_code=400, detail="end date must be after start date")
     return Backtester().run(
         request.ticker,
         request.start,

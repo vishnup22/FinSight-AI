@@ -23,6 +23,7 @@ class Backtester:
         if monthly.empty:
             raise RuntimeError("No monthly price points available")
         agent = FundamentalAgent()
+        ticker_info = yf.Ticker(ticker).info or {}
         cash = float(initial_capital)
         shares = 0.0
         trades = 0
@@ -34,7 +35,7 @@ class Backtester:
             state = {
                 "ticker_meta": {"symbol": ticker},
                 "price_history": month_prices,
-                "info": yf.Ticker(ticker).info or {},
+                "info": ticker_info,
             }
             state = agent.run(state)
             signal = state.get("fundamental", {}).get("signal", "HOLD")

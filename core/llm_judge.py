@@ -12,7 +12,7 @@ class LLMJudge:
 
     def evaluate_report(self, report: str, state: dict) -> dict:
         try:
-            prompt = f'<|system|>\nYou are a strict financial research QA judge. Return only valid JSON.<|end|>\n<|user|>\nScore this report from 1 to 10 on faithfulness, completeness, accuracy, clarity, and actionability. Use the provided analysis state as ground truth. State: {json.dumps(self._compact_state(state), default=str)}\nReport: {report}\nReturn JSON like {"faithfulness":7,"completeness":7,"accuracy":7,"clarity":7,"actionability":7} .<|end|>\n<|assistant|>\n'
+            prompt = f'<|system|>\nYou are a strict financial research QA judge. Return only valid JSON.<|end|>\n<|user|>\nScore this report from 1 to 10 on faithfulness, completeness, accuracy, clarity, and actionability. Use the provided analysis state as ground truth. State: {json.dumps(self._compact_state(state), default=str)}\nReport: {report}\nReturn JSON like {{"faithfulness":7,"completeness":7,"accuracy":7,"clarity":7,"actionability":7}} .<|end|>\n<|assistant|>\n'
             response = model_loader.generate(prompt)
             scores = self._parse_scores(response)
             overall = mean((float(scores[name]) for name in self.METRICS))
