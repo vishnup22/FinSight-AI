@@ -7,52 +7,37 @@
 .venv/
 venv/
 env/
-ENV/
 
 # Python cache and build artifacts
 __pycache__/
 *.py[cod]
-*$py.class
 .pytest_cache/
 .mypy_cache/
-.ruff_cache/
 .coverage
 htmlcov/
 build/
 dist/
 *.egg-info/
 
-# Local app and notebook artifacts
-.streamlit/secrets.toml
-.ipynb_checkpoints/
-
-# Generated datasets and exports
+# Generated datasets and vector store
 data/*.csv
 data/*.json
-*.zip
+data/chroma/
 
-# Fine-tuned model weights and trainer checkpoints
+# Fine-tuned model weights
 models/
-checkpoints/
-checkpoint-*/
-**/checkpoint-*/
-*.safetensors
-*.bin
-*.pt
-*.pth
-*.ckpt
-*.onnx
+mlflow/
 
-# Logs and temporary files
+# Local databases and logs
+*.db
+*.sqlite
 *.log
-*.tmp
-*.temp
-tmp/
-temp/
+
+# Archives
+*.zip
 
 # OS and editor files
 .DS_Store
 Thumbs.db
-desktop.ini
 .vscode/
 .idea/

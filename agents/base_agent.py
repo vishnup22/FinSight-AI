@@ -1,70 +1,35 @@
-"""Abstract base class for all analysis agents."""
-
 from __future__ import annotations
 
 import time
-import traceback
 from abc import ABC, abstractmethod
-from datetime import datetime
+
+from core.logger import get_logger
 
 
 class BaseAgent(ABC):
-    """Base agent with logging and safe execution wrapper."""
-
     def __init__(self, name: str) -> None:
-        """
-        Initialize agent with a display name.
-
-        Args:
-            name: Human-readable agent identifier used in logs.
-        """
         self.name = name
+        self.logger = get_logger(f"agent.{name}")
 
     @abstractmethod
     def run(self, state: dict) -> dict:
-        """
-        Execute agent logic and return updated state.
+        ...
 
-        Args:
-            state: Current pipeline state dict.
+    def log(self, message: str, **kwargs) -> None:
+        self.logger.info(message, extra=kwargs or None)
 
-        Returns:
-            Updated state dict.
-        """
-
-    def log(self, message: str) -> None:
-        """
-        Print a timestamped log line prefixed with the agent name.
-
-        Args:
-            message: Log message body.
-        """
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        print(f"[{self.name}] {timestamp} {message}")
+    def log_error(self, message: str, error: Exception, **kwargs) -> None:
+        self.logger.error(f"{message}: {error}", extra=kwargs or None)
 
     def safe_run(self, state: dict) -> dict:
-        """
-        Run the agent with error handling and timing.
-
-        Args:
-            state: Current pipeline state dict.
-
-        Returns:
-            Updated state dict; errors are appended on failure.
-        """
-        start = time.time()
-        self.log("Starting")
+        start = time.monotonic()
         try:
             result = self.run(state)
-            elapsed = time.time() - start
-            self.log(f"Completed in {elapsed:.2f}s")
+            duration_ms = int((time.monotonic() - start) * 1000)
+            self.log(f"completed in {duration_ms}ms")
             return result
         except Exception as exc:
-            elapsed = time.time() - start
-            error_msg = f"{self.name} failed after {elapsed:.2f}s: {exc}"
-            self.log(error_msg)
-            traceback.print_exc()
-            if "errors" not in state:
-                state["errors"] = []
-            state["errors"].append(error_msg)
+            duration_ms = int((time.monotonic() - start) * 1000)
+            self.log_error(f"failed after {duration_ms}ms", exc)
+            state.setdefault("errors", []).append(f"{self.name}: {exc}")
             return state

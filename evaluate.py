@@ -1,140 +1,91 @@
-"""Evaluation utilities for agent quality assessment."""
-
 from __future__ import annotations
 
+from pathlib import Path
+
+import pandas as pd
 import yfinance as yf
-from sklearn.metrics import accuracy_score, f1_score
 
 from agents.fundamental_agent import FundamentalAgent
-from agents.report_agent import ReportAgent, assemble_report_data
 from agents.sentiment_agent import SentimentAgent
-from orchestrator import Orchestrator
-from state import AgentState
-
-
-def _momentum_ground_truth(ticker: str) -> str:
-    """
-    Derive a simple momentum-based label from 6-month price change.
-
-    Args:
-        ticker: Yahoo Finance symbol.
-
-    Returns:
-        BUY, HOLD, or SELL label.
-    """
-    try:
-        history = yf.Ticker(ticker).history(period="6mo")
-        if history is None or len(history) < 2:
-            return "HOLD"
-        start = float(history["Close"].iloc[0])
-        end = float(history["Close"].iloc[-1])
-        change = (end - start) / start
-        if change > 0.10:
-            return "BUY"
-        if change < -0.10:
-            return "SELL"
-        return "HOLD"
-    except Exception:
-        return "HOLD"
+from core.memory import memory
+from core.rag import rag_pipeline
+from orchestrator import orchestrator
 
 
 class Evaluator:
-    """Evaluates fundamental, sentiment, and report agents against benchmarks."""
-
     def __init__(self) -> None:
-        """Initialize agents and orchestrator for evaluation runs."""
         self.fundamental_agent = FundamentalAgent()
         self.sentiment_agent = SentimentAgent()
-        self.report_agent = ReportAgent()
-        self.orchestrator = Orchestrator()
 
-    def evaluate_fundamental_agent(self, test_tickers: list[str]) -> dict:
-        """
-        Compare fundamental signals against momentum ground truth.
-
-        Args:
-            test_tickers: List of ticker symbols to evaluate.
-
-        Returns:
-            Dict with accuracy, per_class_f1, and n_samples.
-        """
-        y_true: list[str] = []
-        y_pred: list[str] = []
-
-        for ticker in test_tickers:
-            try:
-                ground = _momentum_ground_truth(ticker)
-                state = self.orchestrator.run(ticker, "Evaluate fundamentals")
-                pred = state.get("fundamental", {}).get("signal", "HOLD")
-                y_true.append(ground)
-                y_pred.append(pred)
-            except Exception:
-                continue
-
-        if not y_true:
-            return {"accuracy": 0.0, "per_class_f1": {}, "n_samples": 0}
-
-        labels = ["BUY", "HOLD", "SELL"]
-        accuracy = float(accuracy_score(y_true, y_pred))
-        f1_vals = f1_score(y_true, y_pred, labels=labels, average=None, zero_division=0)
-        per_class_f1 = {label: float(val) for label, val in zip(labels, f1_vals)}
-
-        return {
-            "accuracy": accuracy,
-            "per_class_f1": per_class_f1,
-            "n_samples": len(y_true),
-        }
-
-    def evaluate_sentiment_agent(self, headlines_with_labels: list[dict]) -> dict:
-        """
-        Measure sentiment classification accuracy on labelled headlines.
-
-        Args:
-            headlines_with_labels: List of dicts with text and label keys.
-
-        Returns:
-            Dict with accuracy score.
-        """
-        if not headlines_with_labels:
-            return {"accuracy": 0.0}
-
+    def evaluate_fundamental(
+        self,
+        tickers: list[str] | None = None,
+    ) -> dict:
+        tickers = tickers or ["AAPL", "MSFT", "RELIANCE.NS", "INFY.NS"]
         correct = 0
         total = 0
+        per_signal: dict[str, dict] = {
+            signal: {"correct": 0, "total": 0}
+            for signal in ("BUY", "HOLD", "SELL")
+        }
 
-        for item in headlines_with_labels:
-            text = item.get("text", "")
-            expected = item.get("label", "").lower()
-            if not text or not expected:
+        for ticker in tickers:
+            info = {}
+            try:
+                info = yf.Ticker(ticker).info or {}
+            except Exception:
+                pass
+
+            state = {
+                "ticker_meta": {"symbol": ticker},
+                "info": info,
+            }
+            state = self.fundamental_agent.run(state)
+            predicted = state.get("fundamental", {}).get("signal", "HOLD")
+            actual = self._price_change_label(ticker)
+
+            total += 1
+            per_signal[actual]["total"] += 1
+            if predicted == actual:
+                correct += 1
+                per_signal[actual]["correct"] += 1
+
+        accuracy = correct / total if total else 0.0
+        return {
+            "accuracy": accuracy,
+            "correct": correct,
+            "total": total,
+            "per_signal": per_signal,
+        }
+
+    def evaluate_sentiment(self, n: int = 100) -> dict:
+        path = Path("data/sentiment_dataset.csv")
+        if not path.exists():
+            return {"accuracy": 0.0, "n": 0}
+
+        df = pd.read_csv(path).head(n)
+        correct = 0
+        total = 0
+        for _, row in df.iterrows():
+            text = row.get("text", "")
+            expected = str(row.get("label", "")).lower()
+            if not text or expected not in {"positive", "negative", "neutral"}:
                 continue
-
-            state = {"headlines": [text]}
-            result = self.sentiment_agent.run(state)
-            sentiment = result.get("sentiment", {})
-
-            if expected == "positive" and sentiment.get("bullish_pct", 0) > 50:
-                correct += 1
-            elif expected == "negative" and sentiment.get("bearish_pct", 0) > 50:
-                correct += 1
-            elif expected == "neutral" and sentiment.get("neutral_pct", 0) >= sentiment.get("bullish_pct", 0):
-                correct += 1
+            state = {
+                "ticker_meta": {"symbol": "EVAL"},
+                "headlines": [text],
+            }
+            result = self.sentiment_agent.run(state).get("sentiment", {})
+            predicted = self._sentiment_label(result)
+            correct += int(predicted == expected)
             total += 1
 
-        accuracy = float(correct / total) if total else 0.0
-        return {"accuracy": accuracy}
+        return {"accuracy": correct / total if total else 0.0, "n": total}
 
-    def evaluate_report_agent(self, state: AgentState) -> dict:
-        """
-        Verify report structure, ticker mention, and numeric grounding.
-
-        Args:
-            state: Completed pipeline state with report.
-
-        Returns:
-            Dict with section checks and passed flag.
-        """
+    def evaluate_report(self, ticker: str = "AAPL") -> dict:
+        state = orchestrator.run(ticker, "Analyse for investment")
         report = state.get("report", "")
-        ticker = state["ticker_meta"]["symbol"]
-        required_sections = [
+        sections = [
             "Executive Summary",
             "Fundamental Analysis",
             "Technical Analysis",
@@ -142,71 +93,132 @@ class Evaluator:
             "Risk Assessment",
             "Final Recommendation",
         ]
-        sections_present = all(section in report for section in required_sections)
-        ticker_mentioned = ticker in report
+        sections_found = sum(section in report for section in sections)
+        ticker_mentioned = ticker.upper() in report.upper()
 
-        data = assemble_report_data(state)
-        numbers_found = 0
-        checks = [
-            data.get("price"),
-            state.get("fundamental", {}).get("pe_ratio"),
-            state.get("technical", {}).get("rsi"),
-            state.get("risk", {}).get("beta"),
-            state.get("sentiment", {}).get("bullish_pct"),
-        ]
-        for val in checks:
-            if val is not None and str(val) in report:
-                numbers_found += 1
+        numbers_grounded = 0
+        fundamental = state.get("fundamental", {})
+        for key in ("pe_ratio", "roe", "debt_equity", "revenue_growth", "gross_margin", "operating_margin"):
+            value = fundamental.get(key)
+            if value is not None and str(value) in report:
+                numbers_grounded += 1
 
-        passed = sections_present and ticker_mentioned and numbers_found >= 3
+        word_count = len(report.split())
+        llm_score = state.get("report_evaluation", {}).get("overall", 0)
+        passed = sections_found == 6 and ticker_mentioned and numbers_grounded >= 3 and word_count > 300
         return {
-            "sections_present": sections_present,
+            "sections_found": sections_found,
             "ticker_mentioned": ticker_mentioned,
-            "numbers_grounded": numbers_found,
+            "numbers_grounded": numbers_grounded,
+            "word_count": word_count,
             "passed": passed,
+            "llm_score": llm_score,
         }
 
-    def run_full_eval(self, tickers: list[str]) -> dict:
-        """
-        Run all evaluation suites and print a summary table.
-
-        Args:
-            tickers: Tickers for fundamental evaluation.
-
-        Returns:
-            Combined results dict.
-        """
-        fund_results = self.evaluate_fundamental_agent(tickers)
-        sentiment_samples = [
-            {"text": "Company beats earnings expectations with strong revenue growth.", "label": "positive"},
-            {"text": "Stock plunges after profit warning and layoff announcement.", "label": "negative"},
-            {"text": "Markets closed unchanged amid low trading volume.", "label": "neutral"},
+    def evaluate_rag(self, ticker: str = "AAPL") -> dict:
+        test_source = "evaluation_synthetic"
+        rag_pipeline.ingest_text(
+            (
+                f"{ticker} faces margin risk, competitive pressure, and demand cyclicality. "
+                f"Revenue outlook is supported by enterprise demand and product expansion. "
+                f"Growth drivers include operating leverage, recurring revenue, and international growth. "
+                f"Analysts cite valuation discipline, cash flow quality, and execution risk."
+            ),
+            ticker=ticker,
+            doc_type="evaluation",
+            source=test_source,
+        )
+        questions = [
+            f"What are key risks for {ticker}?",
+            f"What is revenue outlook for {ticker}?",
+            f"What are growth drivers for {ticker}?",
+            f"What do analysts say about {ticker}?",
+            f"What is the investment context for {ticker}?",
         ]
-        sent_results = self.evaluate_sentiment_agent(sentiment_samples)
+        answered = 0
+        for question in questions:
+            results = rag_pipeline.query(ticker, question, n_results=3)
+            answered += int(bool(results))
+        return {"queries_answered": answered, "total": len(questions), "passed": answered == len(questions)}
 
-        report_state = self.orchestrator.run(tickers[0] if tickers else "AAPL", "Full eval")
-        report_results = self.evaluate_report_agent(report_state)
-
-        results = {
-            "fundamental": fund_results,
-            "sentiment": sent_results,
-            "report": report_results,
+    def evaluate_memory(self) -> dict:
+        first = orchestrator.run("AAPL", "Memory evaluation first run")
+        second = orchestrator.run("AAPL", "Memory evaluation second run")
+        memories = second.get("memory", {})
+        past_signals = []
+        for agent_memory in memories.values():
+            for row in agent_memory.get("recent", []):
+                if row.get("signal"):
+                    past_signals.append(row["signal"])
+        return {
+            "memory_working": bool(first.get("memory")) and len(past_signals) >= 2,
+            "past_signals": past_signals,
         }
 
-        print("\n" + "=" * 60)
-        print("FINANCE AGENT EVALUATION SUMMARY")
-        print("=" * 60)
-        print(f"Fundamental Accuracy:  {fund_results['accuracy']:.2%}  (n={fund_results['n_samples']})")
-        print(f"Sentiment Accuracy:    {sent_results['accuracy']:.2%}")
-        print(f"Report Sections OK:    {report_results['sections_present']}")
-        print(f"Report Ticker Found:   {report_results['ticker_mentioned']}")
-        print(f"Report Numbers Found:  {report_results['numbers_grounded']}")
-        print(f"Report Overall Pass:   {report_results['passed']}")
-        print("=" * 60 + "\n")
-
+    def run_all(self) -> dict:
+        fundamental = self.evaluate_fundamental()
+        sentiment = self.evaluate_sentiment()
+        report = self.evaluate_report()
+        rag = self.evaluate_rag()
+        memory_result = self.evaluate_memory()
+        results = {
+            "fundamental": fundamental,
+            "sentiment": sentiment,
+            "report": report,
+            "rag": rag,
+            "memory": memory_result,
+        }
+        self._print_table(results)
         return results
+
+    def _price_change_label(self, ticker: str) -> str:
+        try:
+            history = yf.Ticker(ticker).history(period="6mo")
+            if history is None or history.empty or len(history) < 2:
+                return "HOLD"
+            start = float(history["Close"].iloc[0])
+            end = float(history["Close"].iloc[-1])
+            change = (end - start) / start
+            if change > 0.10:
+                return "BUY"
+            if change < -0.10:
+                return "SELL"
+            return "HOLD"
+        except Exception:
+            return "HOLD"
+
+    def _sentiment_label(self, result: dict) -> str:
+        scores = {
+            "positive": result.get("bullish_pct", 0),
+            "negative": result.get("bearish_pct", 0),
+            "neutral": result.get("neutral_pct", 0),
+        }
+        return max(scores, key=scores.get)
+
+    def _print_table(self, results: dict) -> None:
+        fundamental = results["fundamental"]
+        sentiment = results["sentiment"]
+        report = results["report"]
+        rag = results["rag"]
+        memory_result = results["memory"]
+
+        fund_pct = fundamental["accuracy"] * 100
+        sent_correct = round(sentiment["accuracy"] * sentiment["n"])
+        sent_pct = sentiment["accuracy"] * 100
+        report_status = "PASSED" if report["passed"] else "FAILED"
+        memory_status = "WORKING" if memory_result["memory_working"] else "NOT WORKING"
+        llm_score = report.get("llm_score", 0)
+
+        print("╔══════════════════════════════════════╗")
+        print("║   FINSIGHT-AI EVALUATION RESULTS    ║")
+        print("╠══════════════════════════════════════╣")
+        print(f"║ Fundamental:  {fundamental['correct']}/{fundamental['total']} ({fund_pct:.0f}%)".ljust(39) + "║")
+        print(f"║ Sentiment:    {sent_correct}/{sentiment['n']} ({sent_pct:.0f}%)".ljust(39) + "║")
+        print(f"║ Report:       {report_status} ({llm_score}/10)".ljust(39) + "║")
+        print(f"║ RAG:          {rag['queries_answered']}/{rag['total']} queries".ljust(39) + "║")
+        print(f"║ Memory:       {memory_status}".ljust(39) + "║")
+        print("╚══════════════════════════════════════╝")
 
 
 if __name__ == "__main__":
-    evaluator = Evaluator()
-    evaluator.run_full_eval(["AAPL", "MSFT", "GOOGL"])
+    Evaluator().run_all()

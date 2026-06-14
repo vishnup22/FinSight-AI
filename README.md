@@ -39,6 +39,7 @@ Edit `.env` and add:
 - `HF_FINBERT_SENTIMENT` HuggingFace Hub repo for the sentiment classifier
 - `HF_PHI_REPORT` HuggingFace Hub repo for the Phi report generator
 - `HF_TOKEN` Hugging Face token for pushing fine-tuned models
+- `HF_USERNAME` Hugging Face username for Colab fine-tuning pushes
 
 ## Fine-Tuning
 
@@ -46,6 +47,7 @@ Run these commands locally to create datasets:
 
 ```bash
 python finetune/create_fundamental_dataset.py
+python finetune/create_forward_return_dataset.py
 python finetune/create_sentiment_dataset.py
 python finetune/create_report_dataset.py
 ```
@@ -64,6 +66,7 @@ Step 1: Run locally to create datasets
 
 ```bash
 python finetune/create_fundamental_dataset.py
+python finetune/create_forward_return_dataset.py
 python finetune/create_report_dataset.py
 ```
 
@@ -74,6 +77,12 @@ Open colab.research.google.com
 Upload finetune/finetune_finbert_signal.py as a notebook
 Runtime -> Change runtime type -> T4 GPU (free)
 Run all cells
+```
+
+Before training in Colab, set your HuggingFace username:
+
+```python
+%env HF_USERNAME=your-hf-username
 ```
 
 Step 3: Models auto-save to Google Drive and push to HuggingFace Hub.

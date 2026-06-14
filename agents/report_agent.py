@@ -1,240 +1,158 @@
-"""Investment report generation agent using Phi or template fallback."""
-
 from __future__ import annotations
 
 import json
-import os
-
-from dotenv import load_dotenv
+from typing import Optional
 
 from agents.base_agent import BaseAgent
-from tools.model_loader import load_generator
-
-load_dotenv()
-
-
-def _fmt(value: object, pct: bool = False, decimals: int = 2) -> str:
-    """Format numeric values for reports; None becomes N/A."""
-    if value is None:
-        return "N/A"
-    try:
-        num = float(value)
-        if pct:
-            return f"{num:.{decimals}f}"
-        return f"{num:.{decimals}f}"
-    except (TypeError, ValueError):
-        return str(value)
-
-
-def _majority_vote(signals: list[str]) -> tuple[str, str]:
-    """
-    Determine final signal by majority vote among agent signals.
-
-    Args:
-        signals: List of BUY/HOLD/SELL strings.
-
-    Returns:
-        Tuple of (final_signal, rationale sentence).
-    """
-    counts = {"BUY": 0, "HOLD": 0, "SELL": 0}
-    for sig in signals:
-        if sig in counts:
-            counts[sig] += 1
-    final = max(counts, key=counts.get)
-    dominant = max(counts, key=counts.get)
-    factor_map = {
-        "BUY": "positive alignment across fundamental, technical, and sentiment views",
-        "HOLD": "mixed signals suggesting a wait-and-see approach",
-        "SELL": "weakness across multiple analysis dimensions",
-    }
-    rationale = (
-        f"The {dominant} recommendation reflects {factor_map.get(final, 'consolidated agent outputs')}."
-    )
-    return final, rationale
-
-
-def assemble_report_data(state: dict) -> dict:
-    """
-    Collect all agent outputs into a serialisable dict for report generation.
-
-    Args:
-        state: Full pipeline state.
-
-    Returns:
-        Dict of analysis data for prompts and templates.
-    """
-    info = state.get("info", {})
-    fundamental = state.get("fundamental", {})
-    technical = state.get("technical", {})
-    sentiment = state.get("sentiment", {})
-    risk = state.get("risk", {})
-    meta = state["ticker_meta"]
-
-    price = None
-    ph = state.get("price_history")
-    if ph is not None and len(ph) > 0:
-        price = float(ph["Close"].iloc[-1])
-
-    return {
-        "ticker": meta["symbol"],
-        "market": meta["market"],
-        "currency": meta["currency"],
-        "query": state.get("query", ""),
-        "company_name": info.get("shortName") or info.get("longName") or meta["symbol"],
-        "price": price,
-        "fundamental": fundamental,
-        "technical": technical,
-        "sentiment": sentiment,
-        "risk": risk,
-    }
-
-
-IM_END = "<|" + "im_end" + "|>"
-
-
-def build_chatml_prompt(data: dict) -> str:
-    """
-    Build ChatML-formatted prompt for report generation.
-
-    Args:
-        data: Analysis data dict.
-
-    Returns:
-        Full prompt string ending with assistant turn opener.
-    """
-    ticker = data["ticker"]
-    market = data["market"]
-    payload = json.dumps(data, indent=2, default=str)
-    return (
-        "<|im_start|>system\n"
-        "You are a professional investment analyst writing reports for retail investors.\n"
-        f"{IM_END}\n"
-        "<|im_start|>user\n"
-        f"Generate a structured investment report for {ticker} ({market} market).\n\n"
-        f"ANALYSIS DATA:\n{payload}\n\n"
-        "Write sections: Executive Summary, Fundamental Analysis, Technical Analysis,\n"
-        "Sentiment Analysis, Risk Assessment, Final Recommendation.\n"
-        "Use specific numbers. Be concise but complete.\n"
-        f"{IM_END}\n"
-        "<|im_start|>assistant\n"
-    )
-
-
-def build_template_report(state: dict, data: dict) -> str:
-    """
-    Generate a markdown report without a language model.
-
-    Args:
-        state: Full pipeline state.
-        data: Assembled analysis data dict.
-
-    Returns:
-        Complete markdown investment report string.
-    """
-    meta = state["ticker_meta"]
-    fundamental = data.get("fundamental", {})
-    technical = data.get("technical", {})
-    sentiment = data.get("sentiment", {})
-    risk = data.get("risk", {})
-
-    ticker = meta["symbol"]
-    market = meta["market"]
-    currency = meta["currency"]
-    company = data.get("company_name") or ticker
-    price = data.get("price")
-
-    fund_sig = fundamental.get("signal", "HOLD")
-    tech_sig = technical.get("signal", "HOLD")
-    sent_sig = sentiment.get("signal", "HOLD")
-    final_signal, rationale = _majority_vote([fund_sig, tech_sig, sent_sig])
-
-    rsi = technical.get("rsi")
-    rsi_label = "overbought" if rsi and rsi > 70 else ("oversold" if rsi and rsi < 30 else "neutral")
-
-    headline = "N/A"
-    top = sentiment.get("top_headlines", [])
-    if top:
-        headline = top[0]
-
-    fx_note = ""
-    if risk.get("fx_risk"):
-        fx_note = "- **FX Risk:** Exposure to INR/USD exchange rate fluctuations."
-
-    vol_pct = _fmt(risk.get("volatility_annual", 0) * 100 if risk.get("volatility_annual") else None)
-    var_pct = _fmt(risk.get("var_95", 0) * 100 if risk.get("var_95") is not None else None)
-
-    return f"""# Investment Report: {ticker} ({market})
-
-## Executive Summary
-{ticker} ({company}) is trading at ${_fmt(price)} ({currency}).
-Overall recommendation: **{final_signal}**
-
-## Fundamental Analysis
-- P/E Ratio: {_fmt(fundamental.get('pe_ratio'))}
-- Return on Equity: {_fmt(fundamental.get('roe'))}%
-- Debt/Equity: {_fmt(fundamental.get('debt_equity'))}
-- Revenue Growth: {_fmt(fundamental.get('revenue_growth'))}%
-**Signal: {fund_sig} ({_fmt(fundamental.get('confidence'), decimals=1)}% confidence)**
-
-## Technical Analysis
-- RSI (14): {_fmt(rsi)} — {rsi_label}
-- MACD: {technical.get('macd_signal', 'N/A')}
-- Trend: {technical.get('trend', 'N/A')}
-- SMA 50 / 200: {_fmt(technical.get('sma_50'))} / {_fmt(technical.get('sma_200'))}
-**Signal: {tech_sig}**
-
-## Sentiment Analysis
-- Bullish: {_fmt(sentiment.get('bullish_pct'), decimals=1)}% | Bearish: {_fmt(sentiment.get('bearish_pct'), decimals=1)}% | Neutral: {_fmt(sentiment.get('neutral_pct'), decimals=1)}%
-- Top headline: "{headline}"
-**Signal: {sent_sig}**
-
-## Risk Assessment
-- Beta: {_fmt(risk.get('beta'), decimals=4)} | Volatility (annual): {vol_pct}%
-- Sharpe Ratio: {_fmt(risk.get('sharpe_ratio'), decimals=4)} | 95% VaR: {var_pct}%
-- Risk Level: {risk.get('risk_level', 'N/A')}
-{fx_note}
-
-## Final Recommendation
-**{final_signal}** — Based on {rationale}
-"""
+from core.llm_judge import judge
+from core.model_loader import model_loader
 
 
 class ReportAgent(BaseAgent):
-    """Generates a structured investment report from all agent outputs."""
-
     def __init__(self) -> None:
-        """Load optional fine-tuned Phi model for report generation."""
-        super().__init__("ReportAgent")
-        self.pipe = load_generator(
-            "./models/phi35-finance-report",
-            os.getenv("HF_PHI_REPORT", "your-hf-username/phi35-finance-reporter"),
+        super().__init__("report")
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    def _fmt(self, value, pct: bool = False, decimals: int = 2) -> str:
+        if value is None:
+            return "N/A"
+        try:
+            f = float(value)
+            return f"{f:.{decimals}f}{'%' if pct else ''}"
+        except (TypeError, ValueError):
+            return str(value)
+
+    def _majority_vote(self, signals: list[str]) -> tuple[str, str]:
+        counts = {"BUY": 0, "HOLD": 0, "SELL": 0}
+        for s in signals:
+            counts[s] = counts.get(s, 0) + 1
+        winner = max(counts, key=lambda k: counts[k])
+        n = len(signals)
+        rationale = (
+            f"{counts['BUY']} of {n} agents signal BUY, "
+            f"{counts['HOLD']} HOLD, {counts['SELL']} SELL."
         )
-        self.use_model = self.pipe is not None
+        return winner, rationale
+
+    # ------------------------------------------------------------------
+    # Core
+    # ------------------------------------------------------------------
 
     def run(self, state: dict) -> dict:
-        """
-        Produce a markdown investment report and store in state.
+        ticker = state.get("ticker_meta", {}).get("symbol", "UNKNOWN")
+        data = self._assemble(state)
 
-        Args:
-            state: Pipeline state with all agent outputs.
-
-        Returns:
-            State with report string populated.
-        """
-        data = assemble_report_data(state)
-
-        if self.use_model and self.pipe is not None:
-            prompt = build_chatml_prompt(data)
-            output = self.pipe(prompt)[0]["generated_text"]
-            marker = "<|im_start|>assistant\n"
-            if marker in output:
-                report = output.split(marker, 1)[1].strip()
-                if IM_END in report:
-                    report = report.split(IM_END)[0].strip()
-            else:
-                report = output[len(prompt):].strip()
+        if model_loader.model_status().get("phi35_report"):
+            report = self._model_report(ticker, data, state)
         else:
-            report = build_template_report(state, data)
+            report = self._template_report(ticker, state)
 
         state["report"] = report
+        state["report_evaluation"] = judge.evaluate_report(report, state)
         return state
+
+    def _assemble(self, state: dict) -> dict:
+        return {
+            "ticker_meta": state.get("ticker_meta", {}),
+            "query": state.get("query", ""),
+            "fundamental": state.get("fundamental", {}),
+            "technical": state.get("technical", {}),
+            "sentiment": state.get("sentiment", {}),
+            "risk": state.get("risk", {}),
+        }
+
+    # ------------------------------------------------------------------
+    # Model-based report (Phi-3.5 format)
+    # ------------------------------------------------------------------
+
+    def _model_report(self, ticker: str, data: dict, state: dict) -> str:
+        rag = state.get("rag_context") or {}
+        rag_section = (
+            f"\n\nDocument Context:\n{json.dumps(rag, default=str, indent=2)}" if rag else ""
+        )
+
+        prompt = (
+            "<|system|>\nYou are a professional financial analyst.<|end|>\n"
+            f"<|user|>\nGenerate an investment report for {ticker}.\n"
+            f"Data: {json.dumps(data, default=str, indent=2)}"
+            f"{rag_section}<|end|>\n"
+            "<|assistant|>\n"
+        )
+        generated = model_loader.generate(prompt)
+        marker = "<|assistant|>"
+        text = generated.split(marker)[-1].strip() if marker in generated else generated.strip()
+        return text or self._template_report(ticker, state)
+
+    # ------------------------------------------------------------------
+    # Template fallback — all 6 sections, real values, majority vote
+    # ------------------------------------------------------------------
+
+    def _template_report(self, ticker: str, state: dict) -> str:
+        fund = state.get("fundamental", {})
+        tech = state.get("technical", {})
+        sent = state.get("sentiment", {})
+        risk = state.get("risk", {})
+        meta = state.get("ticker_meta", {})
+
+        signals = [
+            fund.get("signal", "HOLD"),
+            tech.get("signal", "HOLD"),
+            sent.get("signal", "HOLD"),
+        ]
+        final_signal, rationale = self._majority_vote(signals)
+
+        price: Optional[float] = None
+        ph = state.get("price_history")
+        if ph is not None and not ph.empty:
+            price = float(ph["Close"].iloc[-1])
+
+        top_headline = (sent.get("top_headlines") or [""])[0]
+
+        return f"""# Investment Report: {ticker}
+
+## Executive Summary
+- **Ticker**: {ticker} ({meta.get("market", "US")})
+- **Currency**: {meta.get("currency", "USD")}
+- **Current Price**: {self._fmt(price)}
+- **Recommendation**: **{final_signal}**
+- {rationale}
+
+## Fundamental Analysis
+- **P/E Ratio**: {self._fmt(fund.get("pe_ratio"))}
+- **Return on Equity**: {self._fmt(fund.get("roe"), pct=True)}
+- **Debt/Equity**: {self._fmt(fund.get("debt_equity"))}
+- **Revenue Growth**: {self._fmt(fund.get("revenue_growth"), pct=True)}
+- **Gross Margin**: {self._fmt(fund.get("gross_margin"), pct=True)}
+- **Operating Margin**: {self._fmt(fund.get("operating_margin"), pct=True)}
+- **Signal**: {fund.get("signal", "N/A")} (Confidence: {self._fmt(fund.get("confidence"))}%)
+
+## Technical Analysis
+- **RSI (14)**: {self._fmt(tech.get("rsi"))} ({tech.get("rsi_label", "N/A")})
+- **MACD**: {tech.get("macd_label", "N/A")}
+- **Trend**: {tech.get("trend", "N/A")}
+- **SMA 50**: {self._fmt(tech.get("sma_50"))}
+- **SMA 200**: {self._fmt(tech.get("sma_200"))}
+- **Signal**: {tech.get("signal", "N/A")}
+
+## Sentiment Analysis
+- **Bullish**: {self._fmt(sent.get("bullish_pct"), pct=True)}
+- **Bearish**: {self._fmt(sent.get("bearish_pct"), pct=True)}
+- **Neutral**: {self._fmt(sent.get("neutral_pct"), pct=True)}
+- **Headlines Analyzed**: {sent.get("headline_count", 0)}
+- **Top Headline**: {top_headline or "N/A"}
+- **Signal**: {sent.get("signal", "N/A")}
+
+## Risk Assessment
+- **Beta**: {self._fmt(risk.get("beta"))}
+- **Annual Volatility**: {self._fmt(risk.get("volatility_annual"), pct=True)}
+- **Sharpe Ratio**: {self._fmt(risk.get("sharpe_ratio"))}
+- **VaR (95%, 1-day)**: {self._fmt(risk.get("var_95"), pct=True)}
+- **FX Risk**: {"Yes" if risk.get("fx_risk") else "No"}
+- **Risk Level**: {risk.get("risk_level", "N/A")}
+
+## Final Recommendation
+**{final_signal}** — {rationale}
+"""

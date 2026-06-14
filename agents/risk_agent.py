@@ -1,101 +1,83 @@
-"""Risk metrics agent computing beta, volatility, Sharpe, and VaR."""
-
 from __future__ import annotations
+
+import math
+from typing import Optional
 
 import numpy as np
 import pandas as pd
 
 from agents.base_agent import BaseAgent
+from core.memory import memory
 
-RISK_FREE_RATE = 0.05
-TRADING_DAYS = 252
-
-
-def _compute_risk_level(volatility: float) -> str:
-    """Map annualised volatility to LOW/MEDIUM/HIGH risk level."""
-    if volatility > 0.35:
-        return "HIGH"
-    if volatility > 0.20:
-        return "MEDIUM"
-    return "LOW"
+_RISK_FREE = 0.05
+_TRADING_DAYS = 252
 
 
 class RiskAgent(BaseAgent):
-    """Computes portfolio risk metrics relative to a market benchmark."""
-
     def __init__(self) -> None:
-        super().__init__("RiskAgent")
+        super().__init__("risk")
 
     def run(self, state: dict) -> dict:
-        """
-        Calculate beta, volatility, Sharpe ratio, VaR, and risk level.
+        ph = state.get("price_history")
+        bh = state.get("benchmark_history")
+        market = state.get("ticker_meta", {}).get("market", "US")
 
-        Args:
-            state: Pipeline state with price_history and benchmark_history.
-
-        Returns:
-            State with risk analysis dict.
-        """
-        price_history = state.get("price_history")
-        benchmark_history = state.get("benchmark_history")
-        market = state["ticker_meta"]["market"]
-
-        default = {
-            "beta": 1.0,
-            "volatility_annual": 0.0,
-            "sharpe_ratio": 0.0,
-            "var_95": 0.0,
-            "fx_risk": market in ("NSE", "BSE"),
-            "risk_level": "LOW",
-        }
-
-        if (
-            price_history is None
-            or benchmark_history is None
-            or not isinstance(price_history, pd.DataFrame)
-            or not isinstance(benchmark_history, pd.DataFrame)
-            or len(price_history) == 0
-            or len(benchmark_history) == 0
-        ):
-            state["risk"] = default
+        if ph is None or not isinstance(ph, pd.DataFrame) or ph.empty:
+            state["risk"] = {"error": "no price data", "signal": "HOLD"}
             return state
 
-        returns = price_history["Close"].pct_change().dropna()
-        bm_returns = benchmark_history["Close"].pct_change().dropna()
+        stock_returns = ph["Close"].pct_change().dropna()
 
-        aligned = pd.concat([returns, bm_returns], axis=1, join="inner")
-        aligned.columns = ["stock", "benchmark"]
+        # Beta via inner-join aligned returns
+        beta: Optional[float] = None
+        if bh is not None and isinstance(bh, pd.DataFrame) and not bh.empty:
+            bm_returns = bh["Close"].pct_change().dropna()
+            aligned = pd.concat(
+                [stock_returns.rename("stock"), bm_returns.rename("bm")],
+                axis=1,
+                join="inner",
+            ).dropna()
+            if len(aligned) > 10:
+                cov = float(aligned["stock"].cov(aligned["bm"]))
+                var = float(aligned["bm"].var())
+                if var and not math.isnan(var):
+                    beta = round(cov / var, 4)
 
-        if len(aligned) < 2:
-            state["risk"] = default
-            return state
-
-        stock_aligned = aligned["stock"].values
-        bm_aligned = aligned["benchmark"].values
-
-        bm_var = np.var(bm_aligned)
-        if bm_var == 0:
-            beta = 1.0
-        else:
-            beta = float(np.cov(stock_aligned, bm_aligned)[0][1] / bm_var)
-
-        vol = float(returns.std() * np.sqrt(TRADING_DAYS))
-        denom = returns.std() * np.sqrt(TRADING_DAYS)
-        if denom == 0:
-            sharpe = 0.0
-        else:
-            sharpe = float((returns.mean() * TRADING_DAYS - RISK_FREE_RATE) / denom)
-
-        var_95 = float(np.percentile(returns, 5))
+        volatility = round(float(stock_returns.std() * math.sqrt(_TRADING_DAYS)), 4)
+        mean_annual = float(stock_returns.mean() * _TRADING_DAYS)
+        sharpe: Optional[float] = (
+            round((mean_annual - _RISK_FREE) / volatility, 4)
+            if volatility != 0 else None
+        )
+        var_95 = round(float(np.percentile(stock_returns, 5)), 4)
         fx_risk = market in ("NSE", "BSE")
-        risk_level = _compute_risk_level(vol)
+
+        if volatility > 0.35:
+            risk_level = "HIGH"
+        elif volatility > 0.20:
+            risk_level = "MEDIUM"
+        else:
+            risk_level = "LOW"
+        signal = "SELL" if risk_level == "HIGH" else "HOLD"
 
         state["risk"] = {
-            "beta": round(beta, 4),
-            "volatility_annual": round(vol, 4),
-            "sharpe_ratio": round(sharpe, 4),
-            "var_95": round(var_95, 4),
+            "beta": beta,
+            "volatility_annual": volatility,
+            "sharpe_ratio": sharpe,
+            "var_95": var_95,
             "fx_risk": fx_risk,
             "risk_level": risk_level,
+            "signal": signal,
         }
+        self._store_memory(state, signal)
         return state
+
+    def _store_memory(self, state: dict, signal: str) -> None:
+        ticker = state.get("ticker_meta", {}).get("symbol", "UNKNOWN")
+        metrics = dict(state.get("risk", {}))
+        confidence = 80.0 if signal == "SELL" else 60.0
+        try:
+            result = memory.store_and_recall_sync(ticker, self.name, signal, confidence, metrics)
+            state.setdefault("memory", {})[self.name] = result
+        except Exception as exc:
+            self.log_error("memory store failed", exc)

@@ -1,64 +1,123 @@
-"""Agent that collects market data, financials, news, and FX rates."""
-
 from __future__ import annotations
 
-import os
-
-from dotenv import load_dotenv
+import feedparser
+import requests
+import yfinance as yf
 
 from agents.base_agent import BaseAgent
-from tools.currency import fetch_usd_inr_rate
-from tools.market_data import (
-    fetch_benchmark,
-    fetch_financials,
-    fetch_price_history,
-    fetch_ticker_info,
-)
-from tools.news_fetcher import fetch_india_news, fetch_us_news
 
-load_dotenv()
+_INDIA_FEEDS = {
+    "economic_times": "https://economictimes.indiatimes.com/markets/rss.cms",
+    "moneycontrol": "https://www.moneycontrol.com/rss/MCtopnews.xml",
+    "hindu_business": "https://www.thehindubusinessline.com/markets/?service=rss",
+}
 
 
 class DataCollectorAgent(BaseAgent):
-    """Fetches price history, fundamentals, benchmark, news, and FX data."""
-
     def __init__(self) -> None:
-        """Initialize the data collector and load NewsAPI key from environment."""
-        super().__init__("DataCollectorAgent")
-        self.news_api_key = os.getenv("NEWS_API_KEY", "")
+        super().__init__("data_collector")
 
     def run(self, state: dict) -> dict:
-        """
-        Populate state with market data for the requested ticker.
+        meta = state["ticker_meta"]
+        symbol = meta["symbol"]
+        benchmark = meta["benchmark"]
+        market = meta["market"]
 
-        Args:
-            state: Pipeline state with ticker_meta set.
+        ticker = yf.Ticker(symbol)
 
-        Returns:
-            State enriched with price, financial, benchmark, news, and FX fields.
-        """
-        ticker_meta = state["ticker_meta"]
-        symbol = ticker_meta["symbol"]
-        benchmark = ticker_meta["benchmark"]
-        market = ticker_meta["market"]
+        # Price history
+        try:
+            ph = ticker.history(period="1y")
+            state["price_history"] = ph
+            self.log(f"price_history: {len(ph)} rows for {symbol}")
+        except Exception as exc:
+            self.log_error("price_history failed", exc)
+            state.setdefault("errors", []).append(f"price_history: {exc}")
 
-        state["price_history"] = fetch_price_history(symbol)
-        state["info"] = fetch_ticker_info(symbol)
+        # Ticker info
+        try:
+            state["info"] = ticker.info
+        except Exception as exc:
+            self.log_error("info failed", exc)
+            state["info"] = {}
 
-        financials = fetch_financials(symbol)
-        state["financials"] = financials.get("income")
-        state["balance_sheet"] = financials.get("balance")
-        state["cashflow"] = financials.get("cashflow")
+        # Financials
+        try:
+            df = ticker.financials
+            state["financials"] = df.to_dict() if df is not None and not df.empty else {}
+        except Exception as exc:
+            self.log_error("financials failed", exc)
+            state["financials"] = {}
 
-        state["benchmark_history"] = fetch_benchmark(benchmark)
-        state["fx_rate_usd_inr"] = float(fetch_usd_inr_rate())
+        # Balance sheet
+        try:
+            df = ticker.balance_sheet
+            state["balance_sheet"] = df.to_dict() if df is not None and not df.empty else {}
+        except Exception as exc:
+            self.log_error("balance_sheet failed", exc)
+            state["balance_sheet"] = {}
 
-        if market in ("NSE", "BSE"):
-            state["headlines"] = fetch_india_news(symbol)
+        # Cash flow
+        try:
+            df = ticker.cashflow
+            state["cashflow"] = df.to_dict() if df is not None and not df.empty else {}
+        except Exception as exc:
+            self.log_error("cashflow failed", exc)
+            state["cashflow"] = {}
+
+        # Benchmark history
+        try:
+            bm = yf.Ticker(benchmark)
+            state["benchmark_history"] = bm.history(period="1y")
+        except Exception as exc:
+            self.log_error("benchmark_history failed", exc)
+            state["benchmark_history"] = None
+
+        # FX rate
+        try:
+            fx = yf.Ticker("USDINR=X")
+            hist = fx.history(period="5d")
+            state["fx_rate_usd_inr"] = float(hist["Close"].iloc[-1]) if not hist.empty else 83.5
+        except Exception as exc:
+            self.log_error("fx_rate failed", exc)
+            state["fx_rate_usd_inr"] = 83.5
+
+        # Headlines
+        if market == "US":
+            state["headlines"] = self._fetch_us_news(symbol)
         else:
-            state["headlines"] = fetch_us_news(symbol, self.news_api_key)
+            state["headlines"] = self._fetch_india_news(symbol)
 
-        price_rows = len(state["price_history"]) if state["price_history"] is not None else 0
-        headline_count = len(state.get("headlines", []))
-        self.log(f"Fetched {price_rows} price rows and {headline_count} headlines")
         return state
+
+    def _fetch_us_news(self, symbol: str) -> list[str]:
+        from core.config import get_settings
+        api_key = get_settings().news_api_key
+        if not api_key:
+            return []
+        try:
+            resp = requests.get(
+                "https://newsapi.org/v2/everything",
+                params={"q": symbol, "pageSize": 30, "language": "en", "sortBy": "publishedAt"},
+                headers={"X-Api-Key": api_key},
+                timeout=10,
+            )
+            resp.raise_for_status()
+            return [a["title"] for a in resp.json().get("articles", []) if a.get("title")]
+        except Exception as exc:
+            self.log_error("US news fetch failed", exc)
+            return []
+
+    def _fetch_india_news(self, symbol: str) -> list[str]:
+        base = symbol.split(".")[0].lower()
+        headlines: list[str] = []
+        for feed_name, url in _INDIA_FEEDS.items():
+            try:
+                feed = feedparser.parse(url)
+                for entry in feed.entries:
+                    title = entry.get("title", "")
+                    if base in title.lower():
+                        headlines.append(title)
+            except Exception as exc:
+                self.log_error(f"RSS {feed_name} failed", exc)
+        return headlines[:30]
